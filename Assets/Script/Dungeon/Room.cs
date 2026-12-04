@@ -14,6 +14,7 @@ namespace Dungeon
         public Vector2 pos;        // centre on the blueprint, 0..1
         public int[] next;         // rooms one level deeper
         public bool locked;        // not built yet: shown dim on the blueprint, adventurers can't reach it
+        public bool hidden;        // opens by itself at a later level: not on the map until then
         public int[] linkFrom;     // rooms that get a corridor to this one once it is built
         public int buildCost;
         public string effect;      // damp, crypt, torture, mine or null
@@ -147,14 +148,16 @@ namespace Dungeon
             return null;
         }
 
-        public void AddTrap(TrapDef def, Vector3 local)
+        public int TrapMax => type == RoomType.Entrance ? 3 : 2;
+
+        public void AddTrap(TrapDef def, Vector3 local, int charges = 0)
         {
             var frames = SpriteLib.Clip("Trap", def.id);
             var view = frames != null
                 ? SpriteLib.Shape(arena, frames[0], Color.white, local + new Vector3(0, -0.35f), new Vector2(1.4f, 1.4f), -3500)
                 : SpriteLib.Shape(arena, SpriteLib.Triangle, def.color, local + new Vector3(0, 0.3f), new Vector2(0.7f, 0.55f), -3500);
             if (frames != null) view.gameObject.AddComponent<Flipbook>().frames = frames;
-            traps.Add(new PlacedTrap { def = def, pos = local, view = view });
+            traps.Add(new PlacedTrap { def = def, pos = local, view = view, charges = charges > 0 ? charges : def.charges });
         }
 
         public void RemoveTrap(PlacedTrap t)
@@ -232,6 +235,9 @@ namespace Dungeon
         public TrapDef def;
         public Vector3 pos;
         public SpriteRenderer view;
+        public int charges;
+        public float readyAt;                  // re-arming after it went off: whoever passes meanwhile walks over it
+        public bool Ready => Time.time >= readyAt;
     }
 
     // The trap's own jump (squash and stretch, red flash), and the short-lived puffs it throws out.

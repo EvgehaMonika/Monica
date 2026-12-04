@@ -9,6 +9,8 @@ namespace Dungeon
         public int level, tactics, size, dead, fled, trapHits, lootValue, captured;
         public bool hero;
         public Dictionary<int, RoomSeen> known;    // rumors heard before entering
+        public Goal goal;
+        public readonly HashSet<PlacedTrap> knownTraps = new(); // one member steps on a trap or spots it: everyone knows
 
         public List<Adventurer> Advancing()
         {
@@ -32,14 +34,21 @@ namespace Dungeon
             return p;
         }
 
-        // Everyone hits the weakest monster in the room (good tactics).
+        // Everyone hits the same monster: the one that deals the most damage for the health it has left.
         public Monster FocusTarget(Room r)
         {
             Monster best = null;
-            foreach (var m in r.monsters)
-                if (m && !m.Dead && (!best || m.hp < best.hp)) best = m;
+            var bestScore = 0f;
+            foreach (var f in Fighter.All)
+                if (f is Monster m && m.room == r && !m.Dead)
+                {
+                    var score = m.damage / Mathf.Max(0.3f, m.cooldown) / Mathf.Max(1f, m.hp);
+                    if (!best || score > bestScore) { best = m; bestScore = score; }
+                }
             return best;
         }
+
+        public int Index(Adventurer a) => members.IndexOf(a);
     }
 
     // Crosses each room from the left door to the right one, fighting the monsters there.
@@ -58,7 +67,9 @@ namespace Dungeon
         public readonly Dictionary<int, RoomSeen> seen = new();
         [System.NonSerialized] public Loot gear;
 
-        readonly HashSet<PlacedTrap> knownTraps = new(), passedTraps = new();
+        readonly HashSet<PlacedTrap> passedTraps = new();
+        HashSet<PlacedTrap> knownTraps => party.knownTraps;
+        public float lastTrapHit = -99f;
         readonly HashSet<int> passed = new();
         bool shocked;
         int openingSlot = -1;   // the chest being pried open, or -1
@@ -95,7 +106,9 @@ namespace Dungeon
                 gear = new Loot { name = $"{c.gear[tier]} (ур. {lvl})", value = Mathf.RoundToInt((10 + lvl * 12) * Random.Range(0.7f, 1.3f)) };
             }
 
-            foreach (var s in p.known.Values) knownTraps.UnionWith(s.traps); // a trap moved since is a new object: unknown again
+            foreach (var s in p.known.Values) p.knownTraps.UnionWith(s.traps); // a trap moved since is a new object: unknown again
+            if (p.goal == Goal.Glory) maxCourage *= 1.3f;
+            courage = maxCourage;
 
             var folder = c.folders[Mathf.Min(c.folders.Length - 1, (lvl - 1) / 2)];
             Build(folder, 2f, c.tint);
@@ -126,6 +139,7 @@ namespace Dungeon
         public void Scare(float amount)
         {
             if (party.LeaderAlive() && cls.role != Role.Leader) amount *= 0.5f;
+            if (party.goal == Goal.Careful) amount *= 1.2f;
             courage = Mathf.Max(0, courage - amount);
         }
 
@@ -150,7 +164,7 @@ namespace Dungeon
             }
             if (Stunned) { anim.Idle(); return; }
             CheckCells();
-            if (!fleeing && courage <= 15)
+            if (!fleeing && courage <= (party.goal == Goal.Scout ? 30 : 15))
             {
                 passedTraps.Clear(); // running back the way it came, it can step on the same traps again
                 DungeonGame.I.StartFleeing(this);
@@ -179,8 +193,16 @@ namespace Dungeon
             }
             if (!enemy)
             {
-                // Greed first: walk to the next chest ahead, then on to the exit.
-                var lure = TreasureAhead();
+                // Between fights the healer patches the party up on the move.
+                if (cls.role == Role.Healer && mana >= 20 && Ready && WoundedAlly() is { } hurt)
+                {
+                    mana -= 20;
+                    Cooldown();
+                    anim.Attack();
+                    Projectile.Fire(this, hurt, 15f + damage * 2f, cls.shot, 0, true);
+                }
+                // Greed first: walk to the next chest ahead, then on to the exit. Raiders don't stop for chests.
+                var lure = party.goal == Goal.Raid ? null : TreasureAhead();
                 Step(lure ?? new Vector3(Room.Walk.xMax, Pos.y), speed);
                 atExit = lure == null && Pos.x >= Room.Walk.xMax - 0.6f;
                 return;
@@ -195,19 +217,41 @@ namespace Dungeon
             foreach (var t in room.traps)
             {
                 if (passedTraps.Contains(t) || Mathf.Abs(Pos.x - t.pos.x) > 0.4f || Mathf.Abs(Pos.y - t.pos.y) > 1f) continue;
+                if (!t.Ready) continue; // still re-arming after the last one
                 passedTraps.Add(t);
                 var trap = t.def;
-                var avoid = cls.trapBlind ? 0f : cls.thief ? 0.85f : (knownTraps.Contains(t) ? 0.75f : 0.05f) + (cls.role == Role.Rogue ? 0.3f : 0f);
+                var careful = party.goal == Goal.Careful && party.tactics >= 2 ? 0.15f : 0f; // known traps: half the time they step around
+                var avoid = cls.trapBlind ? 0f : cls.thief ? 0.85f : (knownTraps.Contains(t) ? 0.5f + careful : 0.05f + careful) + (cls.role == Role.Rogue ? 0.3f : 0f);
+                var known = knownTraps.Contains(t);
                 knownTraps.Add(t);
-                if (Random.value < avoid) { DungeonGame.I.Log($"{name} обошёл ловушку «{trap.name}»"); continue; }
+                if (Random.value < avoid)
+                {
+                    // a rogue who knows where it is takes it apart for the next ones
+                    if (known && (cls.role == Role.Rogue || cls.thief) && Random.value < 0.5f)
+                    {
+                        DungeonGame.I.Log($"<color=#ffb347>{name} обезвредил ловушку «{trap.name}»</color>");
+                        FloatText.Spawn(this, "обезврежено", new Color(1f, 0.7f, 0.3f), 0.5f);
+                        room.RemoveTrap(t);
+                        break; // the list just changed
+                    }
+                    DungeonGame.I.Log($"{name} обошёл ловушку «{trap.name}»");
+                    continue;
+                }
                 DungeonGame.I.TrapFlash(room, t);
+                lastTrapHit = Time.time;
+                t.readyAt = Time.time + 2.5f;
+                if (--t.charges <= 0)
+                {
+                    DungeonGame.I.Log($"Ловушка «{trap.name}» в «{room.name}» сломалась");
+                    room.RemoveTrap(t);
+                }
                 DungeonGame.I.Log($"{name} попал в ловушку «{trap.name}»");
                 party.trapHits++;
                 slowUntil = Mathf.Max(slowUntil, Time.time + Mathf.Max(1.5f, trap.slow));
                 FloatText.Spawn(this, "замедлен", new Color(0.5f, 1f, 0.4f), 0.5f);
                 Scare(8 + trap.fear);
                 if (trap.damage > 0) TakeHit(trap.damage * (1f + 0.1f * (DungeonGame.I.level - 1)) * (1f + 0.15f * Meta.Level("traps")), true);
-                if (cls.cleanse)
+                if (cls.cleanse && t.charges > 0)
                 {
                     DungeonGame.I.Log($"<color=#fff0a0>Святой свет {name}: ловушка «{trap.name}» рассыпалась</color>");
                     room.RemoveTrap(t);
@@ -215,6 +259,7 @@ namespace Dungeon
                     break; // the list just changed
                 }
                 if (Dead) return;
+                if (t.charges <= 0) break; // broken and gone: the list just changed
                 if (trap.burn > 0) { burnUntil = Time.time + trap.burn; nextBurn = Time.time + 1f; }
                 if (trap.capture && !cls.hero && (cls.rabble || hp < maxHp * 0.6f) && DungeonGame.I.Capture(this)) return;
                 if (trap.turn && !cls.hero && !fleeing)
@@ -223,6 +268,7 @@ namespace Dungeon
                     DungeonGame.I.StartFleeing(this);
                 }
             }
+            if (Time.time < burnUntil) lastTrapHit = Time.time; // burning to death still counts as the trap's kill
             for (var i = 0; i < room.slots.Length; i++)
             {
                 if (passed.Contains(i) || openingSlot >= 0 || Mathf.Abs(Pos.x - room.slots[i].x) > 0.4f || Mathf.Abs(Pos.y - room.slots[i].y) > 0.6f) continue;
@@ -302,7 +348,7 @@ namespace Dungeon
 
             if (Dist(target) > range * 0.85f)
             {
-                var side = Pos.x <= target.Pos.x ? -1f : 1f;
+                var side = t >= 2 && cls.role != Role.Tank ? (party.Index(this) % 2 == 0 ? -1f : 1f) : Pos.x <= target.Pos.x ? -1f : 1f; // flank from both sides
                 Step(target.Pos + new Vector3(side * range * 0.6f, 0), speed);
             }
             else { Step(Pos, 0); Face(target.Pos.x - Pos.x); }

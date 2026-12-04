@@ -59,7 +59,7 @@ namespace Dungeon
         Camera cam;
         RectTransform canvas, blueprint, roomView, handRow, modal, modalContent, markerLayer;
         RawImage grid;
-        Text stats, logText, roomInfo, pauseLabel, pausedBanner, modalTitle, nextPartyText, toastText, expandLabel;
+        Text stats, logText, roomInfo, pauseLabel, pausedBanner, modalTitle, nextPartyText, orderText, toastText, expandLabel;
         Button modalClose, expandBtn, wrathBtn, traderBtn, speedBtn;
         GameObject pauseOverlay;
         Text wrathLabel;
@@ -469,6 +469,7 @@ namespace Dungeon
             nOut.effectColor = Ink;
             nOut.effectDistance = new Vector2(2, -2);
             next.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(5, -5);
+            orderText = Label(blueprint, "", 20, new Color(0.42f, 0.1f, 0.55f), TextAnchor.MiddleLeft, new Vector2(0.022f, 0.94f), new Vector2(0.36f, 1f));
             nextPartyText = Label(next.transform, "", 15, Ink, TextAnchor.UpperLeft, new Vector2(0.06f, 0.08f), new Vector2(0.95f, 0.92f));
             var bf = Box(blueprint, "BlueprintFrame", Vector2.zero, Vector2.one).gameObject.AddComponent<Image>();
             bf.sprite = UiArt.Frame;
@@ -794,6 +795,9 @@ namespace Dungeon
                 "• <b>Торговец</b> скупает вещи погибших и продаёт ловушки и сокровища. Сокровища приманивают авантюристов — ставьте ловушки на пути к сундукам. Пойманных сетью держит <b>темница</b>: выкуп или жертва.\n" +
                 "• <b>Следующий отряд</b> виден на чертеже заранее. Каждый третий уровень приходит герой. Раз за уровень можно обрушить <b>гнев Лапласа</b> на комнату.\n" +
                 "• Напуганные авантюристы бегут и разносят <b>слухи</b>: популярность растёт, приходят сильнее и чаще. Знакомые ловушки и монстров они обходят — переставляйте.\n" +
+                "• Лаплас считает <b>силу жертв</b>: нищий стоит 1, авантюрист — 1 + уровень, герой — 10. Без славы придут одни нищие, и уровень не пройти.\n" +
+                "• <b>Ловушки</b>: не больше двух на комнату (на входе — трёх), у каждой свои заряды, после срабатывания нужна перезарядка. Отряд запоминает ловушку, на которую наступил, а ниндзя их обезвреживает.\n" +
+                "• У каждого отряда своя <b>цель</b>: жадные идут к сундукам, искатели славы — в бой, осторожные обходят опасное, разведчики — в неизведанное, налётчики — прямо к менеджеру. Со временем открываются <b>новые входы и ходы</b>.\n" +
                 "• Наберите нужное число <b>жертв</b> — получите зарплату, аукцион и <b>дар Лапласа</b> на выбор. Три прорыва к менеджеру — и вас уволят.\n" +
                 "• У некоторых комнат есть <b>свойства</b>: сырость, проклятый склеп, стоны пыточной, золотая жила. Монстры одного вида сильнее вместе, а босс-зверь ведёт остальных.\n" +
                 "• Каждый пятый уровень приходит <b>особый отряд</b>: паладин рушит ловушки, король воров их обходит.\n" +
@@ -1076,7 +1080,7 @@ namespace Dungeon
         void Update()
         {
             if (intro) { UpdateIntro(); return; }
-            stats.text = $"Монеты: <color=#ffd84a>{g.money}</color>  Жертвы: {g.kills}/{g.Goal}  Ур. {g.level}  Популярность: {g.popularity:0}  " +
+            stats.text = $"Монеты: <color=#ffd84a>{g.money}</color>  Сила жертв: {g.kills}/{g.Goal}  Ур. {g.level}  Популярность: {g.popularity:0}  " +
                          $"Интерес: {g.Interest:0.#}  Слухи: {g.rumors.Count}  Жизни: {g.lives}  Пленники: {g.prisoners.Count}/{DungeonGame.PrisonMax}  Добыча: {g.loot.Count}  Отряд через: {Mathf.Max(0, g.spawnTimer):0} с";
             pauseLabel.text = g.paused ? "Продолжить" : "Пауза";
             pauseOverlay.SetActive(g.paused);
@@ -1131,9 +1135,11 @@ namespace Dungeon
         {
             var size = blueprint.rect.size;
             nextPartyText.text = $"<color=#8a1a10><b>СЛЕДУЮЩИЙ ОТРЯД</b></color> · через {Mathf.Max(0, g.spawnTimer):0} с\n{g.NextPartyText()}\n" +
-                                 $"<color=#8a1a10><b>СЛАВА:</b></color> {g.Fame}, идут {g.Visitors}\nпо {g.PartySizeMin}–{g.PartySizeMax} чел., ур. {g.PartyLevel}, раз в {g.SpawnInterval:0} с";
+                                 $"<color=#8a1a10><b>СЛАВА:</b></color> {g.Fame} · {g.PartySizeMin}–{g.PartySizeMax} чел., ур. {g.PartyLevel}, раз в {g.SpawnInterval:0} с";
+            orderText.text = $"<b>ЗАКАЗ ЛАПЛАСА:</b> {g.OrderShort}";
             foreach (var (r, outline, label, group) in roomWidgets)
             {
+                group.gameObject.SetActive(!r.hidden);
                 group.alpha = r.locked ? 0.45f : 1f;
                 var flash = roomFlash.TryGetValue(r, out var until) && Time.unscaledTime < until;
                 outline.effectColor = flash ? Color.red
@@ -1269,7 +1275,12 @@ namespace Dungeon
             if (r.InBattle) s += "<color=#ff5050><b>ИДЁТ БОЙ!</b></color>\n";
             foreach (var m in r.monsters)
                 if (m && !m.Dead) s += $"• {m.name}  HP {m.hp:0}/{m.maxHp:0}  брн {m.armor:0}" + (m.mlevel < 3 ? $"  <color=#ffe14a>опыт {m.xp}/{3 * (m.mlevel + 1)}</color>" : "") + "\n";
-            foreach (var t in r.traps) s += $"• ловушка «{t.def.name}»\n";
+            foreach (var t in r.traps)
+            {
+                s += $"• ловушка «{t.def.name}» · заряды {t.charges}/{t.def.charges}" + (t.Ready ? "" : " · <color=#ffb347>перезарядка</color>") + "\n";
+                t.view.color = t.Ready ? Color.white : new Color(0.55f, 0.55f, 0.6f); // dim while it re-arms
+            }
+            s += $"<color=#9a9a9a>ловушек {r.traps.Count}/{r.TrapMax}</color>\n";
             for (var i = 0; i < r.slots.Length; i++)
             {
                 if (r.treasures[i] != null) s += $"• сокровище «{r.treasures[i].name}» (ячейка {i + 1})\n";
@@ -1298,6 +1309,8 @@ namespace Dungeon
                 expandBtn.interactable = g.money >= r.ExpandCost;
             }
 
+            foreach (var (mr, img) in miniRooms)
+                if (img.gameObject.activeSelf != !mr.hidden) img.gameObject.SetActive(!mr.hidden);
             foreach (var (mr, img) in miniRooms)
                 img.color = mr.locked ? new Color(Paper.r, Paper.g, Paper.b, 0.3f)
                     : mr == r ? Gold

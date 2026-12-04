@@ -3,6 +3,9 @@ using UnityEngine;
 
 namespace Dungeon
 {
+    // What a party came for: it picks its way through the dungeon by it.
+    public enum Goal { Greed, Glory, Careful, Scout, Raid }
+
     public enum RoomType { Entrance, Monster, Treasure, Boss, Vault } // Boss: the guarded antechamber; Vault: the manager's office
     public enum CardKind { Monster, Trap, Treasure }
     public enum Attr { None, Fire, Stone, Troll }
@@ -23,7 +26,7 @@ namespace Dungeon
     public class TrapDef
     {
         public string id, name;
-        public int cost;
+        public int cost, charges = 3;          // charges: how many times it goes off before it breaks
         public float damage, fear, slow;       // slow: seconds at half speed, and ranged monsters hit them harder
         public float burn;                     // seconds on fire, 5 damage a second
         public bool turn, capture;             // turn: the victim runs back; capture: the net drags it to the prison
@@ -65,11 +68,12 @@ namespace Dungeon
         public TreasureDef treasure;
         public float hpFrac = 1f;              // a monster taken back from a room keeps its wounds
         public int mlevel, xp;                 // a veteran monster keeps its stars in the hand
+        public int charges;                    // a trap taken back keeps its wear; 0 means new
 
         public string Title => kind switch
         {
             CardKind.Monster => monster.name + DB.AttrSuffix(attr) + DB.Stars(mlevel),
-            CardKind.Trap => trap.name,
+            CardKind.Trap => charges > 0 && charges < trap.charges ? $"{trap.name} ({charges}/{trap.charges})" : trap.name,
             _ => treasure.name,
         };
 
@@ -134,13 +138,13 @@ namespace Dungeon
 
         public static readonly List<TrapDef> Traps = new()
         {
-            new() { id = "spikes", name = "Шипы", cost = 20, damage = 18, fear = 4, color = new Color(0.75f, 0.75f, 0.8f), desc = "простые и дешёвые" },
-            new() { id = "spikes2", name = "Шипы II", cost = 55, damage = 38, fear = 8, color = new Color(0.9f, 0.35f, 0.3f), desc = "вдвое больнее" },
+            new() { id = "spikes", name = "Шипы", cost = 20, charges = 5, damage = 18, fear = 4, color = new Color(0.75f, 0.75f, 0.8f), desc = "простые и дешёвые" },
+            new() { id = "spikes2", name = "Шипы II", cost = 55, charges = 4, damage = 38, fear = 8, color = new Color(0.9f, 0.35f, 0.3f), desc = "вдвое больнее" },
             new() { id = "gas", name = "Ядовитый газ", cost = 35, damage = 12, fear = 15, slow = 5, color = new Color(0.4f, 0.9f, 0.3f), desc = "замедляет на 5 с; лучники бьют сильнее" },
             new() { id = "fire", name = "Огненная руна", cost = 50, damage = 25, fear = 8, burn = 4, color = new Color(1f, 0.45f, 0.1f), desc = "поджигает: ещё 4 с урона" },
             new() { id = "terror", name = "Руна ужаса", cost = 40, damage = 0, fear = 45, color = new Color(0.6f, 0.2f, 0.9f), desc = "только страх, зато какой" },
-            new() { id = "turn", name = "Руна разворота", cost = 70, damage = 0, fear = 10, turn = true, color = new Color(0.3f, 0.7f, 1f), desc = "жертва сразу бежит назад (не герой)" },
-            new() { id = "net", name = "Ловчая сеть", cost = 60, damage = 4, fear = 5, capture = true, color = new Color(0.66f, 0.48f, 0.26f), desc = "ловит раненого (HP < 60%) или оборванца в темницу" },
+            new() { id = "turn", name = "Руна разворота", cost = 70, charges = 2, damage = 0, fear = 10, turn = true, color = new Color(0.3f, 0.7f, 1f), desc = "жертва сразу бежит назад (не герой)" },
+            new() { id = "net", name = "Ловчая сеть", cost = 60, charges = 2, damage = 4, fear = 5, capture = true, color = new Color(0.66f, 0.48f, 0.26f), desc = "ловит раненого (HP < 60%) или оборванца в темницу" },
         };
 
         public static readonly List<TreasureDef> Treasures = new()

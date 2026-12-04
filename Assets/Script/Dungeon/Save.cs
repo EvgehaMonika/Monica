@@ -46,12 +46,12 @@ namespace Dungeon
     // The dungeon between sessions: money, progress, hand, what stands in every room. Parties in flight are not kept.
     public static class SaveSystem
     {
-        [Serializable] class CardSave { public int kind, attr, mlevel, xp; public string id; public float hpFrac = 1f; }
+        [Serializable] class CardSave { public int kind, attr, mlevel, xp, charges; public string id; public float hpFrac = 1f; }
         [Serializable] class MonsterSave { public int cell, attr, mlevel, xp; public string id; public float hpFrac; }
-        [Serializable] class TrapSave { public string id; public float x, y; }
+        [Serializable] class TrapSave { public string id; public float x, y; public int charges; }
         [Serializable] class RoomSave { public bool locked; public int slots; public string effect; public List<MonsterSave> monsters = new(); public List<string> treasures = new(); public List<TrapSave> traps = new(); }
         [Serializable] class LootSave { public string name; public int value; }
-        [Serializable] class PrisonerSave { public string name; public int level; public LootSave gear; }
+        [Serializable] class PrisonerSave { public string name; public int level, worth = 1; public LootSave gear; }
         [Serializable] class IncubatorSave { public string id; public int attr; public float t; }
 
         [Serializable]
@@ -84,11 +84,11 @@ namespace Dungeon
             foreach (var c in g.hand)
                 d.hand.Add(new CardSave
                 {
-                    kind = (int)c.kind, attr = (int)c.attr, mlevel = c.mlevel, xp = c.xp, hpFrac = c.hpFrac,
+                    kind = (int)c.kind, attr = (int)c.attr, mlevel = c.mlevel, xp = c.xp, hpFrac = c.hpFrac, charges = c.charges,
                     id = c.kind == CardKind.Monster ? c.monster.id : c.kind == CardKind.Trap ? c.trap.id : c.treasure.id,
                 });
             foreach (var l in g.loot) d.loot.Add(new LootSave { name = l.name, value = l.value });
-            foreach (var p in g.prisoners) d.prisoners.Add(new PrisonerSave { name = p.name, level = p.level, gear = new LootSave { name = p.gear.name, value = p.gear.value } });
+            foreach (var p in g.prisoners) d.prisoners.Add(new PrisonerSave { name = p.name, level = p.level, worth = p.worth, gear = new LootSave { name = p.gear.name, value = p.gear.value } });
             foreach (var s in g.incubator) d.incubator.Add(new IncubatorSave { id = s.def?.id ?? "", attr = (int)s.attr, t = s.t });
             foreach (var r in g.rooms)
             {
@@ -99,7 +99,7 @@ namespace Dungeon
                     if (m && !m.Dead) rs.monsters.Add(new MonsterSave { cell = i, id = m.def.id, attr = (int)m.attr, hpFrac = m.hp / m.maxHp, mlevel = m.mlevel, xp = m.xp });
                     rs.treasures.Add(r.treasures[i]?.id ?? "");
                 }
-                foreach (var t in r.traps) rs.traps.Add(new TrapSave { id = t.def.id, x = t.pos.x, y = t.pos.y });
+                foreach (var t in r.traps) rs.traps.Add(new TrapSave { id = t.def.id, x = t.pos.x, y = t.pos.y, charges = t.charges });
                 d.rooms.Add(rs);
             }
             File.WriteAllText(FilePath, JsonUtility.ToJson(d));
@@ -124,7 +124,7 @@ namespace Dungeon
             g.hand.Clear();
             foreach (var c in d.hand)
             {
-                var card = new Card { kind = (CardKind)c.kind, attr = (Attr)c.attr, mlevel = c.mlevel, xp = c.xp, hpFrac = c.hpFrac };
+                var card = new Card { kind = (CardKind)c.kind, attr = (Attr)c.attr, mlevel = c.mlevel, xp = c.xp, hpFrac = c.hpFrac, charges = c.charges };
                 if (card.kind == CardKind.Monster) card.monster = DB.Monster(c.id);
                 else if (card.kind == CardKind.Trap) card.trap = DB.Traps.Find(t => t.id == c.id);
                 else card.treasure = DB.Treasures.Find(t => t.id == c.id);
@@ -133,7 +133,7 @@ namespace Dungeon
             g.loot.Clear();
             foreach (var l in d.loot) g.loot.Add(new Loot { name = l.name, value = l.value });
             g.prisoners.Clear();
-            foreach (var p in d.prisoners) g.prisoners.Add(new Prisoner { name = p.name, level = p.level, gear = new Loot { name = p.gear.name, value = p.gear.value } });
+            foreach (var p in d.prisoners) g.prisoners.Add(new Prisoner { name = p.name, level = p.level, worth = Mathf.Max(1, p.worth), gear = new Loot { name = p.gear.name, value = p.gear.value } });
             for (var i = 0; i < g.incubator.Length && i < d.incubator.Count; i++)
             {
                 var s = d.incubator[i];
@@ -162,10 +162,11 @@ namespace Dungeon
                 foreach (var t in rs.traps)
                 {
                     var def = DB.Traps.Find(x => x.id == t.id);
-                    if (def != null) r.AddTrap(def, new Vector3(t.x, t.y));
+                    if (def != null) r.AddTrap(def, new Vector3(t.x, t.y), t.charges);
                 }
                 r.RefreshViews();
             }
+            g.ApplyWorldChanges(false);
             g.RollNextParty();
             g.Log($"Игра загружена: уровень {g.level}, жертв {g.kills}/{g.Goal}");
             g.Notify();

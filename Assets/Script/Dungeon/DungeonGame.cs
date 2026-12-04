@@ -19,7 +19,7 @@ namespace Dungeon
     {
         public string name;
         public Loot gear;
-        public int level;
+        public int level, worth = 1;
     }
 
     public class Lot
@@ -76,7 +76,64 @@ namespace Dungeon
         public Room Viewing => ui ? ui.Viewing : null;
         public int SellMul => Time.time < fairUntil ? 2 : 1;
 
-        public int Goal => 4 + level * 3;
+        // Laplace counts what a sacrifice is worth, not heads: beggars barely count, so the dungeon needs fame to draw real prey.
+        public int Goal => 4 + level * 4;
+        public static int Worth(AdvClass c, int lvl) => c.hero ? 10 : c.rabble ? 1 : c.rich ? 3 : 1 + lvl + (c.role == Role.Leader ? 2 : 0);
+
+        public static string GoalName(Dungeon.Goal g) => g switch
+        {
+            Dungeon.Goal.Greed => "за сокровищами", Dungeon.Goal.Glory => "за славой: ищут бой", Dungeon.Goal.Careful => "осторожные: обходят опасное",
+            Dungeon.Goal.Scout => "разведчики: идут в неизведанное", _ => "налётчики: прямиком к менеджеру",
+        };
+
+        Dungeon.Goal nextGoal;
+
+        // ---------- Laplace's order: one extra task each level ----------
+        public string orderKind;
+        public int orderNeed, orderHave;
+        public bool orderDone;
+        public string OrderText => orderKind switch
+        {
+            "traps" => $"убить ловушками {orderNeed} авантюристов",
+            "prison" => $"поймать в темницу {orderNeed}",
+            "worthy" => $"принести жертву ценностью {orderNeed}+ за раз",
+            _ => "ни одного прорыва к менеджеру за уровень",
+        };
+        public int OrderReward => 80 + 40 * level;
+        public string OrderShort => orderDone ? "<color=#2a7a2a>выполнен</color>" : orderKind == "failed" ? "<color=#a02020>провален</color>"
+            : orderKind switch
+            {
+                "traps" => $"убить ловушками {orderHave}/{orderNeed}",
+                "prison" => $"в темницу {orderHave}/{orderNeed}",
+                "worthy" => $"жертва ценой {orderNeed}+",
+                _ => "без прорывов",
+            } + $" · +{OrderReward}";
+
+        void RollOrder()
+        {
+            var kinds = new List<string> { "traps", "clean", "worthy" };
+            if (level >= 2) kinds.Add("prison");
+            orderKind = kinds[Random.Range(0, kinds.Count)];
+            orderNeed = orderKind switch { "traps" => 2 + level / 2, "prison" => 1 + level / 4, "worthy" => 2 + PartyLevel, _ => 0 };
+            orderHave = 0;
+            orderDone = false;
+        }
+
+        void OrderProgress(string kind, int amount = 1)
+        {
+            if (orderDone || orderKind != kind) return;
+            orderHave = kind == "worthy" ? Mathf.Max(orderHave, amount) : orderHave + amount;
+            if (orderHave >= orderNeed) CompleteOrder();
+        }
+
+        void CompleteOrder()
+        {
+            orderDone = true;
+            money += OrderReward;
+            Meta.Souls += 2;
+            popularity += 3;
+            Event($"Заказ Лапласа выполнен: +{OrderReward} мон., +2 души, слава +3");
+        }
         public Card Selected => selected >= 0 && selected < hand.Count ? hand[selected] : null;
         public bool HandFull => hand.Count >= HandMax;
         public bool FreeIncubator => Array.Exists(incubator, s => s.def == null);
@@ -123,6 +180,7 @@ namespace Dungeon
             money = Meta.StartMoney; // set here: the scene keeps an old serialized value of the field
             lives = Meta.Run ? 2 : 3;
             BuildRooms();
+            RollOrder();
             RollNextParty();
             foreach (var m in DB.Monsters)
                 if (m.starter) unlocked.Add(m.id);
@@ -161,6 +219,9 @@ namespace Dungeon
                 ("Кабинет менеджера", RoomType.Vault, new Vector2(0.84f, 0.11f), new int[0]),
                 ("Глубокая пещера", RoomType.Monster, new Vector2(0.50f, 0.49f), new[] { 7 }),
                 ("Старая шахта", RoomType.Monster, new Vector2(0.61f, 0.30f), new[] { 9 }),
+                // entrances that open on their own as the dungeon gets known (see WorldChanges)
+                ("Пролом", RoomType.Entrance, new Vector2(0.84f, 0.86f), new[] { 3 }),
+                ("Старый колодец", RoomType.Entrance, new Vector2(0.16f, 0.86f), new[] { 1 }),
             };
             // The last two are built later by the manager: (room, rooms leading into it, price).
             var extra = new (int room, int[] from, int cost)[] { (12, new[] { 2 }, 300), (13, new[] { 5 }, 450) };
@@ -177,6 +238,8 @@ namespace Dungeon
                 rooms[room].linkFrom = from;
                 rooms[room].buildCost = cost;
             }
+            foreach (var w in WorldChanges)
+                if (w.room >= 0) { rooms[w.room].locked = rooms[w.room].hidden = true; rooms[w.room].linkFrom = new int[0]; }
             // Room properties: fixed in the classic game, shuffled over the rooms in a run.
             var effects = new[] { "damp", "crypt", "torture", "mine" };
             int[] homes = { 12, 7, 6, 13 };
@@ -191,6 +254,54 @@ namespace Dungeon
                 }
             }
             for (var i = 0; i < effects.Length; i++) rooms[homes[i]].effect = effects[i];
+        }
+
+        // What opens by itself, and at which level: new ways in, and old passages caving through.
+        static readonly (int level, int room, int from, int to, string news)[] WorldChanges =
+        {
+            (3, 14, -1, -1, "Обвал пробил новую дыру в стене: «Пролом» ведёт прямо в Сторожку."),
+            (5, -1, 1, 2, "Монстры прокопали ход: из Зала стражи можно пройти в Караульню."),
+            (6, 15, -1, -1, "Горожане нашли «Старый колодец»: он ведёт в Зал стражи."),
+            (8, -1, 6, 7, "Стена между Пыточной и Склепом рухнула: новый проход."),
+        };
+
+        // Opens everything due by the current level. announce: tell the player (false when loading a save).
+        public void ApplyWorldChanges(bool announce)
+        {
+            foreach (var w in WorldChanges)
+            {
+                if (level < w.level) continue;
+                if (w.room >= 0)
+                {
+                    var r = rooms[w.room];
+                    if (!r.hidden) continue;
+                    r.hidden = false;
+                    BuildRoom(r, true);
+                }
+                else
+                {
+                    if (Array.IndexOf(rooms[w.from].next, w.to) >= 0) continue;
+                    rooms[w.from].next = new List<int>(rooms[w.from].next) { w.to }.ToArray();
+                    ui.RebuildTunnels();
+                }
+                if (announce) Event(w.news);
+            }
+        }
+
+        // Rabble walks in the main door; a party with a plan picks the way in it knows least trouble about.
+        Room ChooseEntrance(Party p)
+        {
+            Room best = rooms[0];
+            var bestScore = float.MinValue;
+            foreach (var r in rooms)
+            {
+                if (r.type != RoomType.Entrance || r.locked) continue;
+                var score = Random.value * (p.tactics >= 2 ? 0.6f : 2f);
+                if (p.known.TryGetValue(r.index, out var s)) score -= s.TrapCount * (p.goal == Dungeon.Goal.Careful ? 0.8f : 0.4f);
+                if (p.goal == Dungeon.Goal.Scout && !p.known.ContainsKey(r.index)) score += 0.8f;
+                if (score > bestScore) { bestScore = score; best = r; }
+            }
+            return best;
         }
 
         public void Notify() => Changed?.Invoke();
@@ -262,6 +373,7 @@ namespace Dungeon
         public void RollNextParty()
         {
             nextParty.Clear();
+            nextGoal = popularity < 10 ? (Random.value < 0.6f ? Dungeon.Goal.Greed : Dungeon.Goal.Careful) : (Dungeon.Goal)Random.Range(0, 5);
             var lvl = PartyLevel;
             var size = Random.Range(PartySizeMin, PartySizeMax + 1);
             if (heroPending)
@@ -308,7 +420,9 @@ namespace Dungeon
             var list = new List<string>();
             foreach (var k in order) list.Add(counts[k] > 1 ? $"{k} ×{counts[k]}" : k);
             var lvlText = nextParty.Count > 0 ? nextParty[nextParty.Count - 1].lvl : 1;
-            return $"{nextParty.Count} чел., ур. {lvlText}: " + string.Join(", ", list) +
+            var worth = 0;
+            foreach (var (c, lvl, _) in nextParty) worth += Worth(c, lvl);
+            return $"{nextParty.Count} чел., ур. {lvlText}: " + string.Join(", ", list) + $"\n<color=#5a3a10>цель: {GoalName(nextGoal)} · ценность ≈{worth}</color>" +
                    (weak.Count > 0 ? $"\n<color=#2a4a90>уязвимы к: {string.Join(", ", weak)}</color>" : "");
         }
 
@@ -316,7 +430,8 @@ namespace Dungeon
         {
             if (nextParty.Count == 0) RollNextParty();
             var plvl = nextParty[nextParty.Count - 1].lvl;
-            var p = new Party { level = plvl, tactics = Mathf.Min(4, plvl), known = new Dictionary<int, RoomSeen>(rumors), size = nextParty.Count };
+            var p = new Party { level = plvl, tactics = Mathf.Min(4, plvl), known = new Dictionary<int, RoomSeen>(rumors), size = nextParty.Count, goal = nextGoal };
+            var gate = ChooseEntrance(p);
             var rabble = 0;
             foreach (var (planned, lvl, savedName) in nextParty)
             {
@@ -330,7 +445,7 @@ namespace Dungeon
                 a.Setup(c, lvl, p);
                 p.members.Add(a);
                 adventurers.Add(a);
-                a.EnterRoom(rooms[0], true);
+                a.EnterRoom(gate, true);
                 if (savedName != null)
                 {
                     a.name = savedName;
@@ -350,8 +465,9 @@ namespace Dungeon
             if (p.hero) p.tactics = 4;
             parties.Add(p);
             var rumorsText = p.known.Count > 0 ? $", знают слухи о {p.known.Count} комн." : "";
-            Log(rabble == p.size ? $"Пришли оборванцы: {p.size} чел. с палками и ржавыми ножами{rumorsText}"
-                : $"Пришёл отряд: {p.size} чел., уровень {p.level}" + (rabble > 0 ? $", из них оборванцев {rabble}" : "") + rumorsText);
+            var via = gate.index == 0 ? "" : $" через «{gate.name}»";
+            Log(rabble == p.size ? $"Пришли оборванцы{via}: {p.size} чел. с палками и ржавыми ножами{rumorsText}"
+                : $"Пришёл отряд{via}: {p.size} чел., уровень {p.level}, {GoalName(p.goal)}" + (rabble > 0 ? $", из них оборванцев {rabble}" : "") + rumorsText);
             RollNextParty();
             Notify();
         }
@@ -436,9 +552,26 @@ namespace Dungeon
             var bestScore = float.MinValue;
             foreach (var n in r.next)
             {
-                var score = Random.value;
-                score += rooms[n].Count(rooms[n].treasures) * 0.3f; // they hear the chests clink
-                if (p.known.TryGetValue(n, out var s)) score += s.treasureValue * 0.5f - s.TrapCount * 0.4f - s.monsterPower / power;
+                var room = rooms[n];
+                var score = Random.value * 1.2f;
+                var greed = p.goal == Dungeon.Goal.Greed ? 1f : p.goal == Dungeon.Goal.Raid ? 0f : 0.3f;
+                score += room.Count(room.treasures) * greed; // they hear the chests clink
+                if (p.known.TryGetValue(n, out var s))
+                {
+                    var danger = s.monsterPower / power;
+                    score += s.treasureValue * 0.5f * greed;
+                    score += p.goal switch
+                    {
+                        Dungeon.Goal.Glory => Mathf.Min(danger, 1.2f) - s.TrapCount * 0.2f,     // a good fight, not a slaughter
+                        Dungeon.Goal.Careful => -s.TrapCount * 0.8f - danger * 2f,
+                        Dungeon.Goal.Raid => -s.TrapCount * 0.5f - danger * 0.6f,
+                        Dungeon.Goal.Scout => -0.6f,                                            // already mapped: look elsewhere
+                        _ => -s.TrapCount * 0.4f - danger,
+                    };
+                }
+                else if (p.goal == Dungeon.Goal.Scout) score += 0.8f;
+                roomStats.TryGetValue(room.name, out var died); // word of today's dead travels fast
+                score -= died * (p.goal == Dungeon.Goal.Careful ? 0.35f : 0.12f);
                 if (score > bestScore) { bestScore = score; best = n; }
             }
             return best;
@@ -467,9 +600,9 @@ namespace Dungeon
         public void LeaveBackward(Adventurer a)
         {
             var cur = a.room.index;
-            if (cur == 0) { Escape(a, "сбежал"); return; }
+            if (a.room.type == RoomType.Entrance) { Escape(a, "сбежал"); return; }
             var i = a.path.LastIndexOf(cur);
-            var prev = i > 0 ? a.path[i - 1] : 0;
+            var prev = i > 0 ? a.path[i - 1] : a.path.Count > 0 ? a.path[0] : 0;
             if (i >= 0) a.path.RemoveRange(i, a.path.Count - i);
             StartTransit(a, cur, prev, 6f / a.speed);
         }
@@ -492,6 +625,7 @@ namespace Dungeon
         {
             lives--;
             parties.Remove(p);
+            if (orderKind == "clean" && !orderDone) { orderKind = "failed"; Log("<color=#ff6060>Заказ Лапласа провален: отряд прорвался к менеджеру</color>"); }
             var stolen = money / 4;
             money -= stolen;
             stolenThisLevel += stolen;
@@ -512,7 +646,11 @@ namespace Dungeon
 
         public void OnAdventurerKilled(Adventurer a)
         {
-            kills++;
+            var worth = Worth(a.cls, a.level);
+            kills += worth;
+            if (worth > 1) FloatText.Spawn(a, $"+{worth} силы", new Color(0.85f, 0.4f, 1f), 1.1f);
+            if (Time.time - a.lastTrapHit < 0.6f) OrderProgress("traps");
+            OrderProgress("worthy", worth);
             totalKills++;
             Meta.Souls += a.cls.hero ? 5 : 1;
             Achieve("blood");
@@ -582,7 +720,8 @@ namespace Dungeon
         public bool Capture(Adventurer a)
         {
             if (prisoners.Count >= PrisonMax) return false;
-            prisoners.Add(new Prisoner { name = a.name, gear = a.gear, level = a.level });
+            prisoners.Add(new Prisoner { name = a.name, gear = a.gear, level = a.level, worth = Worth(a.cls, a.level) });
+            OrderProgress("prison");
             if (a.cls == DB.Prince) Achieve("prince");
             if (prisoners.Count >= PrisonMax) Achieve("jailer");
             foreach (var t in a.carried)
@@ -611,7 +750,7 @@ namespace Dungeon
         public void SacrificePrisoner(Prisoner p)
         {
             prisoners.Remove(p);
-            kills++;
+            kills += p.worth;
             loot.Add(p.gear);
             foreach (var r in rooms)
                 foreach (var m in r.monsters)
@@ -726,7 +865,8 @@ namespace Dungeon
         {
             if (!Room.Walk.Contains(local)) { Log("Ловушку ставят на пол комнаты"); return; }
             if (r.TrapNear(local, 0.9f) != null) { Log("Слишком близко к другой ловушке"); return; }
-            r.AddTrap(card.trap, local);
+            if (r.traps.Count >= r.TrapMax) { Log($"В «{r.name}» уже {r.TrapMax} ловушки: больше не поместится"); return; }
+            r.AddTrap(card.trap, local, card.charges);
             hand.RemoveAt(selected);
             selected = -1;
             Log($"«{card.Title}» поставлена в «{r.name}»");
@@ -737,7 +877,7 @@ namespace Dungeon
         {
             if (HandFull) { Log("Рука полна"); return; }
             if (r.HasAdventurers()) { Log("Нельзя забирать, пока в комнате авантюристы"); return; }
-            hand.Add(new Card { kind = CardKind.Trap, trap = t.def });
+            hand.Add(new Card { kind = CardKind.Trap, trap = t.def, charges = t.charges });
             r.RemoveTrap(t);
             Log($"Ловушка «{t.def.name}» забрана в руку");
             Notify();
@@ -816,7 +956,8 @@ namespace Dungeon
         void LevelComplete()
         {
             inAuction = true;
-            lastSalary = 150 + 100 * level;
+            lastSalary = 150 + 100 * level + Mathf.RoundToInt(popularity * 2f); // a famous dungeon pays better
+            if (orderKind == "clean" && !orderDone) CompleteOrder();
             money += lastSalary;
             foreach (var a in adventurers)
                 if (a) Destroy(a.gameObject);
@@ -905,7 +1046,9 @@ namespace Dungeon
             if (level >= 5) Achieve("level5");
             if (level >= 10) Achieve("level10");
             ApplyTimeScale();
-            Log($"Уровень {level}: нужно {Goal} жертв");
+            RollOrder();
+            ApplyWorldChanges(true);
+            Log($"Уровень {level}: нужно {Goal} силы жертв. Заказ Лапласа: {OrderText}");
             SaveSystem.Save(this);
             Notify();
         }
