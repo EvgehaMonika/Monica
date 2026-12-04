@@ -45,11 +45,11 @@ namespace Dungeon
     {
         static readonly Vector2 RoomSize = new(0.16f, 0.13f);
         static readonly Color Ink = new(0.27f, 0.15f, 0.06f);          // sepia ink of the old map
-        static readonly Color Paper = new(0.93f, 0.85f, 0.66f);        // the map's parchment
+        static readonly Color Paper = new(0.82f, 0.73f, 0.56f);        // the map's parchment
         static readonly Color Gold = new(1f, 0.82f, 0.45f);            // titles and headers on stone
         static readonly Color Parchment = new(0.96f, 0.9f, 0.78f);     // text on buttons
-        static readonly Color StoneTint = new(0.34f, 0.31f, 0.29f);    // brick panels
-        static readonly Color StoneDeep = new(0.22f, 0.2f, 0.19f);     // panels that hold a lot of text
+        static readonly Color StoneTint = new(0.25f, 0.22f, 0.22f);    // brick panels
+        static readonly Color StoneDeep = new(0.15f, 0.13f, 0.13f);     // panels that hold a lot of text
         static readonly Color Gray = new(0.25f, 0.25f, 0.28f);
 
         enum Modal { None, Trader, Incubator, Auction, GameOver }
@@ -68,7 +68,15 @@ namespace Dungeon
 
         public Room Viewing => viewing;
         public static bool SkipMenu;
-        public static string PendingName; // a new game was asked for: the scene reloads (so mode and difficulty apply) and starts with this name
+        public static string PendingName;
+        bool introPending;
+        GameObject intro;
+        Text introText;
+        Image introLaplace, introAura;
+        Sprite[] laplaceFrames;
+        (string text, bool laplace)[] introLines;
+        int introStep;
+        float introStart; // a new game was asked for: the scene reloads (so mode and difficulty apply) and starts with this name
 
         GameObject menu, help, researchPanel, achievePanel, speech, tooltip, ghost;
         bool started;
@@ -148,11 +156,10 @@ namespace Dungeon
             {
                 g.managerName = PendingName;
                 PendingName = null;
-                StartTutorial();
-                g.Log($"<color=#ffd84a>Босс назначил нового менеджера подземелья: {g.managerName}.</color>");
-                Toast($"Добро пожаловать, {g.managerName}! Босс ждёт жертв.");
+                introPending = true;
             }
             ShowMenu(!started);
+            if (introPending) BuildIntro();
             GameSettings.Apply();
         }
 
@@ -310,7 +317,8 @@ namespace Dungeon
                 for (var x = 0; x < w; x++)
                 {
                     var blot = N(x, y, 22f) * 0.6f + N(x, y, 7f) * 0.3f + N(x, y, 2.5f) * 0.1f;
-                    var c = Color.Lerp(new Color(0.78f, 0.66f, 0.45f), new Color(0.95f, 0.88f, 0.68f), blot);
+                    var c = Color.Lerp(new Color(0.6f, 0.49f, 0.33f), new Color(0.82f, 0.72f, 0.54f), blot);
+                    if (N(x + 900, y + 300, 9f) > 0.85f) c = Color.Lerp(c, new Color(0.4f, 0.08f, 0.05f), 0.45f); // dried blood
                     var stain = N(x + 500, y, 30f);
                     if (stain > 0.72f) c *= 0.88f;                                       // tea stains
                     if (x == w / 3 || x == 2 * w / 3 || y == h / 2) c *= 0.93f;          // fold lines
@@ -353,7 +361,7 @@ namespace Dungeon
             return tex;
         }
 
-        static Texture2D VignetteTexture()
+        static Texture2D VignetteTexture(float strength)
         {
             const int n = 64;
             var tex = new Texture2D(n, n) { wrapMode = TextureWrapMode.Clamp };
@@ -362,7 +370,7 @@ namespace Dungeon
                 for (var x = 0; x < n; x++)
                 {
                     var d = new Vector2(x / (n - 1f) - 0.5f, y / (n - 1f) - 0.5f).magnitude * 2f;
-                    px[y * n + x] = new Color(0.2f, 0.1f, 0.03f, Mathf.SmoothStep(0.8f, 1.5f, d) * 0.35f);
+                    px[y * n + x] = new Color(0.06f, 0.02f, 0.02f, Mathf.SmoothStep(0.6f, 1.45f, d) * strength);
                 }
             tex.SetPixels(px);
             tex.Apply();
@@ -391,7 +399,7 @@ namespace Dungeon
             grid.texture = ParchmentTexture();
             grid.raycastTarget = false;
             var vignette = Box(blueprint, "Vignette", Vector2.zero, Vector2.one).gameObject.AddComponent<RawImage>();
-            vignette.texture = VignetteTexture();
+            vignette.texture = VignetteTexture(0.5f);
             vignette.raycastTarget = false;
 
             // Ground levels: a dashed line between floors and the floor number on the left.
@@ -617,7 +625,7 @@ namespace Dungeon
 
         void BuildMenu()
         {
-            var bg = Panel(canvas, "Menu", new Color(0.42f, 0.36f, 0.33f, 1f), Vector2.zero, Vector2.one);
+            var bg = Panel(canvas, "Menu", new Color(0.24f, 0.2f, 0.2f, 1f), Vector2.zero, Vector2.one);
             bg.sprite = UiArt.Bricks;
             bg.type = Image.Type.Tiled;
             bg.pixelsPerUnitMultiplier = 0.35f;
@@ -625,14 +633,14 @@ namespace Dungeon
             Torch(bg.transform, new Vector2(0.27f, 0.45f), 120);
             Torch(bg.transform, new Vector2(0.73f, 0.45f), 120);
             var vignette = Box(bg.transform, "Vignette", Vector2.zero, Vector2.one).gameObject.AddComponent<RawImage>();
-            vignette.texture = VignetteTexture();
+            vignette.texture = VignetteTexture(0.85f);
             vignette.raycastTarget = false;
 
-            var title = Label(bg.transform, "МЕНЕДЖЕР ПОДЗЕМЕЛЬЯ", 84, Gold, TextAnchor.MiddleCenter, new Vector2(0.1f, 0.74f), new Vector2(0.9f, 0.9f));
+            var title = Label(bg.transform, "КАМЕНЬ ЛАПЛАСА", 84, new Color(0.85f, 0.2f, 0.13f), TextAnchor.MiddleCenter, new Vector2(0.1f, 0.74f), new Vector2(0.9f, 0.9f));
             title.fontStyle = FontStyle.Bold;
-            title.gameObject.AddComponent<Outline>().effectColor = new Color(0.15f, 0.06f, 0.02f, 1f);
+            title.gameObject.AddComponent<Outline>().effectColor = new Color(0.05f, 0.01f, 0.01f, 1f);
             title.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(5, -5);
-            Label(bg.transform, "Расставляйте монстров и ловушки, приманивайте авантюристов сокровищами\nи приносите их в жертву боссу. Не дайте им добраться до вашего кабинета!", 24,
+            Label(bg.transform, "Расставляйте монстров и ловушки, приманивайте авантюристов сокровищами\nи приносите их в жертву Лапласу. Не дайте им добраться до вашего кабинета!", 24,
                 Parchment, TextAnchor.MiddleCenter, new Vector2(0.1f, 0.64f), new Vector2(0.9f, 0.74f)).gameObject.AddComponent<Shadow>().effectDistance = new Vector2(2, -2);
 
             var green = new Color(0.12f, 0.45f, 0.2f);
@@ -781,9 +789,9 @@ namespace Dungeon
                 "• <b>Карты</b> внизу: выберите карту и нажмите на светящуюся ячейку. Монстров — в комнаты монстров, сокровища — в сокровищницы, ловушки — в любое место пола.\n" +
                 "• <b>Инкубатор</b> выращивает монстров. Ресурс с аукциона даёт атрибут: огонь, камень и кровь тролля бьют вдвое по классам, слабым к ним. У слизи, горгоны и кицунэ есть особые умения.\n" +
                 "• <b>Торговец</b> скупает вещи погибших и продаёт ловушки и сокровища. Сокровища приманивают авантюристов — ставьте ловушки на пути к сундукам. Пойманных сетью держит <b>темница</b>: выкуп или жертва.\n" +
-                "• <b>Следующий отряд</b> виден на чертеже заранее. Каждый третий уровень приходит герой. Раз за уровень можно обрушить <b>гнев босса</b> на комнату.\n" +
+                "• <b>Следующий отряд</b> виден на чертеже заранее. Каждый третий уровень приходит герой. Раз за уровень можно обрушить <b>гнев Лапласа</b> на комнату.\n" +
                 "• Напуганные авантюристы бегут и разносят <b>слухи</b>: популярность растёт, приходят сильнее и чаще. Знакомые ловушки и монстров они обходят — переставляйте.\n" +
-                "• Наберите нужное число <b>жертв</b> — получите зарплату, аукцион и <b>дар босса</b> на выбор. Три прорыва к менеджеру — и вас уволят.\n" +
+                "• Наберите нужное число <b>жертв</b> — получите зарплату, аукцион и <b>дар Лапласа</b> на выбор. Три прорыва к менеджеру — и вас уволят.\n" +
                 "• У некоторых комнат есть <b>свойства</b>: сырость, проклятый склеп, стоны пыточной, золотая жила. Монстры одного вида сильнее вместе, а босс-зверь ведёт остальных.\n" +
                 "• Каждый пятый уровень приходит <b>особый отряд</b>: паладин рушит ловушки, король воров их обходит.\n" +
                 "• За жертвы копятся <b>души</b> — тратьте их в «Исследованиях». Режим <b>Забег</b>: свойства комнат случайны, две жизни.\n" +
@@ -988,8 +996,74 @@ namespace Dungeon
             viewing?.RefreshViews(g.Selected);
         }
 
+        // A night visitor: Laplace offers the job and the stone. Click, Space or Enter types out the line or moves on.
+        void BuildIntro()
+        {
+            var n = g.managerName;
+            introLines = new[]
+            {
+                ($"Город Сумрак, глухая осень.\n\n{n} третий месяц без работы. Долги, сырая каморка под лестницей и свеча, которая вот-вот погаснет.", false),
+                ("В полночь в дверь постучали. Трижды.\n\nНа пороге стоял высокий незнакомец в чёрном плаще. Его глаза тлели, как угли в остывшем камине.", false),
+                ($"«Меня зовут Лаплас. Я знаю всё, что было, и всё, что будет. И я знаю, что тебе нужна работа, {n}.»", true),
+                ("«Под городом лежит моё подземелье. Ему нужен менеджер. Расставляй монстров и ловушки, заманивай авантюристов сокровищами и приноси их мне в жертву.»", true),
+                ("«Плата щедрая. Наберёшь довольно жертв — и я отдам тебе ИИлософский камень. Он превращает в золото что угодно. Даже душу.»", true),
+                ($"Лаплас протянул договор. Чернила были тёплыми и красными.\n\n{n} подписал.", false),
+            };
+            intro = Panel(canvas, "Intro", Color.black, Vector2.zero, Vector2.one).gameObject;
+            var vignette = Box(intro.transform, "Vignette", Vector2.zero, Vector2.one).gameObject.AddComponent<RawImage>();
+            vignette.texture = VignetteTexture(1f);
+            vignette.raycastTarget = false;
+            Torch(intro.transform, new Vector2(0.9f, 0.55f), 120);
+            introAura = Panel(intro.transform, "Aura", new Color(0.5f, 0.2f, 0.9f, 0.35f), new Vector2(0.02f, 0.12f), new Vector2(0.44f, 0.94f));
+            introAura.sprite = UiArt.Glow;
+            introAura.raycastTarget = false;
+            introLaplace = Panel(intro.transform, "Laplace", new Color(0.8f, 0.65f, 1f, 0f), new Vector2(0.06f, 0.18f), new Vector2(0.4f, 0.88f));
+            introLaplace.preserveAspect = true;
+            laplaceFrames = SpriteLib.Clip("Wanderer Magican", "Idle", "Idle_2", "Walk");
+            introText = Label(intro.transform, "", 30, Parchment, TextAnchor.MiddleLeft, new Vector2(0.44f, 0.25f), new Vector2(0.84f, 0.8f));
+            introText.lineSpacing = 1.15f;
+            Label(intro.transform, "щёлкните или нажмите пробел", 18, new Color(0.6f, 0.55f, 0.5f), TextAnchor.MiddleCenter, new Vector2(0.3f, 0.06f), new Vector2(0.7f, 0.11f));
+            Btn(intro.transform, "Пропустить", StoneTint, EndIntro, new Vector2(0.84f, 0.04f), new Vector2(0.97f, 0.11f), 20);
+            introStep = 0;
+            introStart = Time.unscaledTime;
+            intro.transform.SetAsLastSibling();
+            g.SetMenu(true);
+        }
+
+        void UpdateIntro()
+        {
+            var (line, laplace) = introLines[introStep];
+            var shown = Mathf.Min(line.Length, (int)((Time.unscaledTime - introStart) * 45f));
+            introText.text = line.Substring(0, shown);
+            introText.color = laplace ? new Color(0.78f, 0.62f, 1f) : Parchment;
+            var c = introLaplace.color;
+            c.a = Mathf.MoveTowards(c.a, introStep >= 1 ? (introStep == 1 ? 0.35f : 1f) : 0f, Time.unscaledDeltaTime);
+            introLaplace.color = c;
+            introAura.color = new Color(0.5f, 0.2f, 0.9f, 0.35f * c.a);
+            Animate(introLaplace, laplaceFrames);
+            var kb = Keyboard.current;
+            var next = (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame) ||
+                       (kb != null && (kb.spaceKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame));
+            if (!next) return;
+            if (shown < line.Length) { introStart = -999f; return; } // finish typing the line first
+            if (++introStep >= introLines.Length) { EndIntro(); return; }
+            introStart = Time.unscaledTime;
+        }
+
+        void EndIntro()
+        {
+            if (!intro) return;
+            Destroy(intro);
+            introPending = false;
+            g.SetMenu(false);
+            StartTutorial();
+            g.Log($"<color=#ffd84a>Лаплас нанял нового менеджера подземелья: {g.managerName}.</color>");
+            Toast($"Добро пожаловать, {g.managerName}. Лаплас ждёт жертв.");
+        }
+
         void Update()
         {
+            if (intro) { UpdateIntro(); return; }
             stats.text = $"Монеты: <color=#ffd84a>{g.money}</color>  Жертвы: {g.kills}/{g.Goal}  Ур. {g.level}  Популярность: {g.popularity:0}  " +
                          $"Интерес: {g.Interest:0.#}  Слухи: {g.rumors.Count}  Жизни: {g.lives}  Пленники: {g.prisoners.Count}/{DungeonGame.PrisonMax}  Добыча: {g.loot.Count}  Отряд через: {Mathf.Max(0, g.spawnTimer):0} с";
             pauseLabel.text = g.paused ? "Продолжить" : "Пауза";
@@ -1163,7 +1237,7 @@ namespace Dungeon
             var card = g.Selected;
             if (card != null) s += r.Accepts(card.kind) ? $"\nВыбрано: «{card.Title}» — нажмите {(card.kind == CardKind.Trap ? "в любое место пола" : "на ячейку")}" : $"\n«{card.Title}» сюда не ставится";
             roomInfo.text = s;
-            wrathLabel.text = g.wrath > 0 ? $"Гнев босса (зарядов: {g.wrath})" : "Гнев босса — заряд на следующем уровне";
+            wrathLabel.text = g.wrath > 0 ? $"Гнев Лапласа (зарядов: {g.wrath})" : "Гнев Лапласа — заряд на следующем уровне";
             wrathBtn.interactable = g.wrath > 0 && r.HasAdventurers();
             expandBtn.gameObject.SetActive(r.CanExpand);
             if (r.CanExpand)
@@ -1550,10 +1624,10 @@ namespace Dungeon
         void BuildAuction()
         {
             modalTitle.text = $"Уровень {g.level} пройден!  Аукцион";
-            TextRow($"Босс доволен жертвами и платит зарплату: <color=#ffd84a>+{g.lastSalary}</color>.   Ваши монеты: <color=#ffd84a>{g.money}</color>", 40);
+            TextRow($"Лаплас доволен жертвами и платит зарплату: <color=#ffd84a>+{g.lastSalary}</color>.   Ваши монеты: <color=#ffd84a>{g.money}</color>", 40);
             if (g.rewards.Count > 0)
             {
-                Header("Дар босса — выберите один");
+                Header("Дар Лапласа — выберите один");
                 for (var i = 0; i < g.rewards.Count; i++)
                 {
                     var k = i;
@@ -1585,7 +1659,7 @@ namespace Dungeon
         void BuildGameOver()
         {
             modalTitle.text = "Игра окончена";
-            TextRow($"Авантюристы слишком часто добирались до вашего кабинета. Босс уволил менеджера подземелья {g.managerName}.", 60);
+            TextRow($"Авантюристы слишком часто добирались до вашего кабинета. Лаплас расторг договор с {g.managerName}. ИИлософский камень достанется другому.", 60);
             TextRow($"Пройдено уровней: {g.level - 1}.   Жертв на последнем уровне: {g.kills}/{g.Goal}.");
             TextRow($"Счёт: <color=#ffd84a><b>{g.Score}</b></color>.   Души: <color=#c8a0ff><b>{Meta.Souls}</b></color> — потратьте их в «Исследованиях» главного меню.");
             var r = Row(64);

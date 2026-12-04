@@ -150,17 +150,20 @@ namespace Dungeon
                     if (variant == 2 && n > 0.9f && (y < floorTop + 30)) c = Color.Lerp(c, new Color(0.25f, 0.45f, 0.18f), 0.6f);
                     if (variant == 3 && y < floorTop && n > 0.965f) c = Color.Lerp(c, new Color(0.35f, 0.05f, 0.05f), 0.55f);
                     if (variant == 4 && y < floorTop && Hash(x / 12, y / 5, 9) > 0.93f) c = Color.Lerp(c, new Color(0.2f, 0.28f, 0.4f), 0.5f);
+                    if (y < floorTop && Hash(x / 4, y / 3, variant + 21) > 0.985f) c = Color.Lerp(c, new Color(0.3f, 0.03f, 0.03f), 0.6f); // old blood on the flags
                     // warm torch light and a dark vignette
-                    var light = 0.55f;
+                    var light = 0.32f;
                     foreach (var t in torches)
                     {
                         var dist = Vector2.Distance(new Vector2(x, y * 1.3f), new Vector2(t.x, t.y * 1.3f));
-                        light += 0.75f * Mathf.Clamp01(1f - dist / 110f);
+                        light += 0.85f * Mathf.Clamp01(1f - dist / 95f);
                     }
                     var lit = c * Mathf.Min(light, 1.25f);
                     lit = Color.Lerp(lit, lit * new Color(1.15f, 0.95f, 0.7f), Mathf.Clamp01(light - 0.6f));
                     var vx = Mathf.Abs(x - w / 2f) / (w / 2f);
-                    lit *= 1f - 0.45f * vx * vx;
+                    lit *= 1f - 0.65f * vx * vx;
+                    var gray = (lit.r + lit.g + lit.b) / 3f;
+                    lit = Color.Lerp(lit, new Color(gray * 0.85f, gray * 0.85f, gray * 1.1f), 0.5f * Mathf.Clamp01(1.1f - light)); // cold, colourless dark away from the fire
                     lit = new Color(Mathf.Round(lit.r * 24) / 24, Mathf.Round(lit.g * 24) / 24, Mathf.Round(lit.b * 24) / 24, 1); // a small palette, like hand-made pixel art
                     px[y * w + x] = lit;
                 }

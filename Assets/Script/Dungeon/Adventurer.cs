@@ -61,6 +61,9 @@ namespace Dungeon
         readonly HashSet<PlacedTrap> knownTraps = new(), passedTraps = new();
         readonly HashSet<int> passed = new();
         bool shocked;
+        int openingSlot = -1;   // the chest being pried open, or -1
+        float openUntil;
+        const float OpenTime = 1.8f;
 
         public override bool IsMonster => false;
         public bool Slowed => Time.time < slowUntil;
@@ -138,7 +141,7 @@ namespace Dungeon
         {
             if (Dead || inTransit) return;
             if (maxMana > 0) mana = Mathf.Min(maxMana, mana + (cls.role == Role.Healer ? 4f : 3f) * Time.deltaTime);
-            speed = (Slowed ? baseSpeed * 0.5f : baseSpeed) * (room.effect == "damp" ? 0.7f : 1f);
+            speed = (Slowed ? baseSpeed * 0.4f : baseSpeed) * (room.effect == "damp" ? 0.7f : 1f) * (OnTrap() ? 0.5f : 1f);
             if (Time.time < burnUntil && Time.time >= nextBurn)
             {
                 nextBurn = Time.time + 1f;
@@ -161,6 +164,19 @@ namespace Dungeon
             }
 
             var enemy = Nearest<Monster>();
+            if (openingSlot >= 0)
+            {
+                var i = openingSlot;
+                if (enemy || i >= room.slots.Length || room.treasures[i] == null) { openingSlot = -1; room.Pry(i, 0); }
+                else
+                {
+                    Step(Pos, 0);
+                    Face(room.slots[i].x - Pos.x);
+                    room.Pry(i, 1f - (openUntil - Time.time) / OpenTime);
+                    if (Time.time >= openUntil) Grab(i);
+                    return;
+                }
+            }
             if (!enemy)
             {
                 // Greed first: walk to the next chest ahead, then on to the exit.
@@ -187,7 +203,8 @@ namespace Dungeon
                 DungeonGame.I.TrapFlash(room, t);
                 DungeonGame.I.Log($"{name} попал в ловушку «{trap.name}»");
                 party.trapHits++;
-                if (trap.slow > 0) { slowUntil = Time.time + trap.slow; FloatText.Spawn(this, "замедлен", new Color(0.5f, 1f, 0.4f), 0.5f); }
+                slowUntil = Mathf.Max(slowUntil, Time.time + Mathf.Max(1.5f, trap.slow));
+                FloatText.Spawn(this, "замедлен", new Color(0.5f, 1f, 0.4f), 0.5f);
                 Scare(8 + trap.fear);
                 if (trap.damage > 0) TakeHit(trap.damage * (1f + 0.1f * (DungeonGame.I.level - 1)) * (1f + 0.15f * Meta.Level("traps")), true);
                 if (cls.cleanse)
@@ -208,18 +225,37 @@ namespace Dungeon
             }
             for (var i = 0; i < room.slots.Length; i++)
             {
-                if (passed.Contains(i) || Mathf.Abs(Pos.x - room.slots[i].x) > 0.4f) continue;
-                if (room.type == RoomType.Treasure && !fleeing && room.treasures[i] is { } treasure)
+                if (passed.Contains(i) || openingSlot >= 0 || Mathf.Abs(Pos.x - room.slots[i].x) > 0.4f || Mathf.Abs(Pos.y - room.slots[i].y) > 0.6f) continue;
+                if (room.type == RoomType.Treasure && !fleeing && room.treasures[i] != null)
                 {
-                    passed.Add(i);
-                    carried.Add(treasure);
-                    room.treasures[i] = null;
-                    room.RefreshViews();
-                    Encourage(10);
-                    DungeonGame.I.Log($"{name} забрал «{treasure.name}»!");
-                    DungeonGame.I.Notify();
+                    openingSlot = i; // stops and pries the lid open before taking it
+                    openUntil = Time.time + OpenTime;
+                    FloatText.Spawn(this, "вскрывает...", new Color(1f, 0.85f, 0.4f), 0.4f);
                 }
             }
+        }
+
+        void Grab(int i)
+        {
+            openingSlot = -1;
+            passed.Add(i);
+            var treasure = room.treasures[i];
+            room.Pry(i, 0);
+            TrapFx.Burst(room.arena, room.slots[i] + new Vector3(0, 0.6f), new Color(1f, 0.85f, 0.3f, 0.9f), 8, 0.18f, 2.5f, 0.2f);
+            Sfx.Coin();
+            carried.Add(treasure);
+            room.treasures[i] = null;
+            room.RefreshViews();
+            Encourage(10);
+            DungeonGame.I.Log($"{name} забрал «{treasure.name}»!");
+            DungeonGame.I.Notify();
+        }
+
+        bool OnTrap()
+        {
+            foreach (var t in room.traps)
+                if (Mathf.Abs(Pos.x - t.pos.x) < 0.6f && Mathf.Abs(Pos.y - t.pos.y) < 1f) return true;
+            return false;
         }
 
         void Fight(Monster nearest)

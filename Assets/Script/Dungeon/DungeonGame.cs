@@ -135,7 +135,7 @@ namespace Dungeon
             hand.Add(new Card { kind = CardKind.Treasure, treasure = DB.Treasures[0] });
             ui = gameObject.AddComponent<DungeonUI>();
             ui.Init(this);
-            Log("Босс ждёт жертв. Зайдите в комнаты и расставьте карты — первый отряд скоро придёт.");
+            Log("Лаплас ждёт жертв. Зайдите в комнаты и расставьте карты — первый отряд скоро придёт.");
             Notify();
         }
 
@@ -410,7 +410,7 @@ namespace Dungeon
                 default:
                     var bonus = 50 + 25 * level;
                     money += bonus;
-                    Event($"Босс в хорошем настроении: премия +{bonus} мон.");
+                    Event($"Лаплас в хорошем настроении: премия +{bonus} мон.");
                     break;
             }
         }
@@ -548,7 +548,7 @@ namespace Dungeon
             }
             foreach (var o in adventurers)
                 if (o && o != a && !o.Dead && !o.inTransit && o.room == a.room) o.Scare(12);
-            Log($"{a.name} принесён в жертву боссу ({kills}/{Goal})");
+            Log($"{a.name} принесён в жертву Лапласу ({kills}/{Goal})");
             if (kills >= Goal) LevelComplete();
             Notify();
         }
@@ -567,7 +567,7 @@ namespace Dungeon
                 }
             Sfx.Trap();
             ui.Shake(0.6f);
-            Log($"<color=#ff5050>Босс обрушил гнев на «{r.name}»!</color>");
+            Log($"<color=#ff5050>Лаплас обрушил гнев на «{r.name}»!</color>");
             Notify();
         }
 
@@ -611,7 +611,7 @@ namespace Dungeon
                 foreach (var m in r.monsters)
                     if (m && !m.Dead) m.GainXp();
             Sfx.Death();
-            Log($"{p.name} принесён в жертву боссу из темницы ({kills}/{Goal}); монстры набрались опыта");
+            Log($"{p.name} принесён в жертву Лапласу из темницы ({kills}/{Goal}); монстры набрались опыта");
             if (kills >= Goal) LevelComplete();
             Notify();
         }
@@ -819,7 +819,7 @@ namespace Dungeon
             RollLots();
             RollRewards();
             Time.timeScale = 0;
-            Log($"Уровень {level} пройден! Зарплата от босса: {lastSalary}");
+            Log($"Уровень {level} пройден! Зарплата от Лапласа: {lastSalary}");
             Sfx.Fanfare();
             ui.ShowAuction();
         }
@@ -830,10 +830,10 @@ namespace Dungeon
             rewards.Clear();
             var pool = new List<(string, string, Action)>
             {
-                ("Казна босса", "+200 монет", () => money += 200),
+                ("Казна Лапласа", "+200 монет", () => money += 200),
                 ("Запас ловушек", "две карты «Огненная руна»", () => { for (var i = 0; i < 2; i++) if (!HandFull) hand.Add(new Card { kind = CardKind.Trap, trap = DB.Traps.Find(x => x.id == "fire") }); }),
                 ("Вторая жизнь", "+1 жизнь", () => lives++),
-                ("Ярость босса", "гнев босса бьёт на 50% сильнее (навсегда)", () => wrathPower++),
+                ("Ярость Лапласа", "гнев Лапласа бьёт на 50% сильнее (навсегда)", () => wrathPower++),
                 ("Аура страха", "все монстры наносят +10% урона (навсегда)", () => monsterAura += 0.1f),
                 ("Лишний заряд", "+2 заряда гнева на следующий уровень", () => wrath += 2),
                 ("Редкие ресурсы", "по одному каждого ресурса", () => { resources[Attr.Fire]++; resources[Attr.Stone]++; resources[Attr.Troll]++; }),
@@ -851,7 +851,7 @@ namespace Dungeon
         {
             if (i < 0 || i >= rewards.Count) return;
             rewards[i].apply();
-            Log($"Дар босса: «{rewards[i].title}»");
+            Log($"Дар Лапласа: «{rewards[i].title}»");
             Sfx.Chime();
             rewards.Clear();
             Notify();

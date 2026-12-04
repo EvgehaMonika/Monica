@@ -185,6 +185,14 @@ namespace Dungeon
 
         public bool InBattle => MonsterCount() > 0 && HasAdventurers();
 
+        // A chest being pried open shakes harder as the lid gives (progress 0..1; 0 puts it back still).
+        public void Pry(int i, float progress)
+        {
+            if (i >= itemViews.Length) return;
+            var shake = progress > 0 ? Mathf.Sin(Time.time * 45f) * 0.06f * (0.3f + progress) : 0f;
+            itemViews[i].transform.localPosition = slots[i] + new Vector3(shake, 0.1f + Mathf.Abs(shake) * progress);
+        }
+
         // Cells glow when the selected card fits them; traps and treasures show as coloured shapes.
         public void RefreshViews(Card selected = null)
         {
