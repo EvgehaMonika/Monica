@@ -1,0 +1,693 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using Random = UnityEngine.Random;
+
+namespace Dungeon
+{
+    public class IncubatorSlot
+    {
+        public MonsterDef def;
+        public Attr attr;
+        public float t;
+        public float Progress => def == null ? 0 : Mathf.Clamp01(t / def.grow);
+    }
+
+    public class Lot
+    {
+        public string title;
+        public int price;
+        public bool sold, needsHand;
+        public Action buy;
+    }
+
+    // The dungeon manager's game: money, cards, rooms, incoming parties, rumors, levels.
+    // Put it on one GameObject in an otherwise empty scene; it builds the arenas and the UI itself.
+    public class DungeonGame : MonoBehaviour
+    {
+        public static DungeonGame I;
+        public const int HandMax = 12;
+
+        public int money = 150, kills, level = 1, lives = 3, lastSalary;
+        public float popularity = 5f, spawnTimer = 30f;
+        public bool paused, inAuction, gameOver;
+        public int selected = -1;
+        public Attr incubAttr;
+
+        public readonly List<Room> rooms = new();
+        public readonly List<Card> hand = new();
+        public readonly List<Loot> loot = new();
+        public readonly Dictionary<Attr, int> resources = new() { { Attr.Fire, 0 }, { Attr.Stone, 0 }, { Attr.Troll, 0 } };
+        public readonly HashSet<string> unlocked = new();
+        public readonly Dictionary<int, RoomSeen> rumors = new();
+        public readonly List<Party> parties = new();
+        public readonly List<Adventurer> adventurers = new();
+        public readonly IncubatorSlot[] incubator = { new(), new(), new() };
+        public readonly List<Lot> lots = new();
+        public readonly List<string> log = new();
+
+        public readonly List<(AdvClass cls, int lvl, string name)> nextParty = new(); // shown on the blueprint ahead of time
+        readonly List<(AdvClass cls, int lvl, string name)> returning = new();        // escaped ones coming back for revenge
+        bool heroPending;
+        float eventTimer = 80f, fairUntil;
+
+        public event Action Changed;
+        DungeonUI ui;
+
+        public Room Viewing => ui ? ui.Viewing : null;
+        public int SellMul => Time.time < fairUntil ? 2 : 1;
+
+        public int Goal => 4 + level * 3;
+        public Card Selected => selected >= 0 && selected < hand.Count ? hand[selected] : null;
+        public bool HandFull => hand.Count >= HandMax;
+        public bool FreeIncubator => Array.Exists(incubator, s => s.def == null);
+
+        // Treasures lying in the dungeon keep adventurers interested: more of them come, and more often.
+        public float Interest
+        {
+            get
+            {
+                var s = 1f;
+                foreach (var r in rooms)
+                    foreach (var t in r.treasures)
+                        if (t != null) s += t.interest;
+                return s;
+            }
+        }
+
+        // ---------- popularity: who comes, how many, how often ----------
+
+        public const float RichChance = 0.00005f; // 0.005% per adventurer
+        public const float PrinceChance = 0.005f;  // 0.5% per adventurer
+
+        public float SpawnInterval => Mathf.Clamp(45f - popularity * 0.5f - (Interest - 1f) * 2f, 12f, 50f);
+        public int PartyLevel => popularity < 15 ? 1 : Mathf.Clamp(1 + (int)((popularity - 15f) / 15f), 1, 8);
+        public int PartySizeMin => Mathf.Clamp(2 + (int)(popularity / 10f), 2, 10);
+        public int PartySizeMax => Mathf.Min(10, PartySizeMin + 1);
+        public float RabbleShare => Mathf.Clamp01((25f - popularity) / 15f); // only rabble below 10, none from 25
+        int MaxParties => popularity >= 50 ? 3 : 2;
+
+        public string Fame => popularity < 10 ? "никому не известно" : popularity < 25 ? "местная байка" : popularity < 45 ? "известное"
+            : popularity < 70 ? "знаменитое" : "легендарное";
+
+        public string Visitors => popularity < 10 ? "бродяги и нищие" : popularity < 25 ? "новички вперемешку с оборванцами"
+            : popularity < 45 ? "искатели приключений" : popularity < 70 ? "опытные ветераны" : "герои в зачарованной броне";
+
+        void Awake()
+        {
+            I = this;
+            Time.timeScale = 1;
+        }
+
+        void Start()
+        {
+            BuildRooms();
+            RollNextParty();
+            foreach (var m in DB.Monsters)
+                if (m.starter) unlocked.Add(m.id);
+            hand.Add(MonsterCard(DB.Monster("slime")));
+            hand.Add(MonsterCard(DB.Monster("slime")));
+            hand.Add(MonsterCard(DB.Monster("skel_w")));
+            hand.Add(new Card { kind = CardKind.Trap, trap = DB.Traps[0] });
+            hand.Add(new Card { kind = CardKind.Treasure, treasure = DB.Treasures[0] });
+            ui = gameObject.AddComponent<DungeonUI>();
+            ui.Init(this);
+            Log("Босс ждёт жертв. Зайдите в комнаты и расставьте карты — первый отряд скоро придёт.");
+            Notify();
+        }
+
+        void BuildRooms()
+        {
+            // name, type, blueprint position, rooms below it. The layout is fixed: the manager can't change it.
+            var defs = new (string name, RoomType type, Vector2 pos, int[] next)[]
+            {
+                ("Вход", RoomType.Entrance, new Vector2(0.50f, 0.86f), new[] { 1, 2, 3 }),
+                ("Зал стражи", RoomType.Monster, new Vector2(0.18f, 0.68f), new[] { 4 }),
+                ("Караульня", RoomType.Monster, new Vector2(0.50f, 0.68f), new[] { 4, 5 }),
+                ("Малый тайник", RoomType.Treasure, new Vector2(0.82f, 0.68f), new[] { 5 }),
+                ("Казармы", RoomType.Monster, new Vector2(0.32f, 0.49f), new[] { 6, 7 }),
+                ("Склеп", RoomType.Treasure, new Vector2(0.70f, 0.49f), new[] { 7 }),
+                ("Пыточная", RoomType.Monster, new Vector2(0.18f, 0.30f), new[] { 8 }),
+                ("Логово", RoomType.Monster, new Vector2(0.58f, 0.30f), new[] { 8 }),
+                ("Тронный зал", RoomType.Monster, new Vector2(0.38f, 0.11f), new[] { 9 }),
+                ("Кабинет менеджера", RoomType.Boss, new Vector2(0.78f, 0.11f), new int[0]),
+            };
+            for (var i = 0; i < defs.Length; i++)
+            {
+                var r = new Room { index = i, name = defs[i].name, type = defs[i].type, pos = defs[i].pos, next = defs[i].next };
+                r.Build(i % 4 + 1);
+                r.RefreshViews();
+                rooms.Add(r);
+            }
+        }
+
+        public void Notify() => Changed?.Invoke();
+
+        public void Log(string msg)
+        {
+            log.Add(msg);
+            if (log.Count > 6) log.RemoveAt(0);
+        }
+
+        Card MonsterCard(MonsterDef d, Attr a = Attr.None) => new() { kind = CardKind.Monster, monster = d, attr = a };
+
+        void Update()
+        {
+            if (gameOver || inAuction) return;
+            var dt = Time.deltaTime;
+            if (dt <= 0) return;
+
+            spawnTimer -= dt;
+            if (spawnTimer <= 0)
+            {
+                spawnTimer = SpawnInterval;
+                if (parties.Count < MaxParties) SpawnParty();
+            }
+
+            eventTimer -= dt;
+            if (eventTimer <= 0) { eventTimer = Random.Range(70f, 110f); RandomEvent(); }
+
+            popularity = Mathf.Max(0, popularity + (Interest > 1f ? (Interest - 1f) * 0.02f : -0.05f) * dt);
+
+            foreach (var slot in incubator)
+            {
+                if (slot.def == null) continue;
+                slot.t += dt;
+                if (slot.t < slot.def.grow || HandFull) continue;
+                hand.Add(MonsterCard(slot.def, slot.attr));
+                Log($"Инкубатор: вырос «{slot.def.name}» — карта в руке");
+                slot.def = null;
+                Notify();
+            }
+
+            adventurers.RemoveAll(a => !a || a.Dead || a.gone);
+            foreach (var a in adventurers.ToArray())
+            {
+                if (!a.inTransit) continue;
+                a.transitT += dt;
+                if (a.transitT >= a.transitDur) a.EnterRoom(rooms[a.transitTo], !a.fleeing);
+            }
+
+            foreach (var p in parties.ToArray())
+            {
+                if (p.members.TrueForAll(m => !m || m.Dead || m.gone)) { parties.Remove(p); Summary(p, null); continue; }
+                var adv = p.Advancing();
+                if (adv.Count == 0) continue;
+                var r = adv[0].room;
+                if (adv.Exists(a => a.inTransit || !a.atExit || a.room != r)) continue;
+                if (r.type == RoomType.Boss) { ReachedManager(p, adv); continue; }
+                var next = ChooseNext(p, r);
+                var slowest = float.MaxValue;
+                foreach (var a in adv) slowest = Mathf.Min(slowest, a.speed);
+                foreach (var a in adv) StartTransit(a, r.index, next, 6f / slowest);
+            }
+        }
+
+        // Who comes next is decided one party ahead, so the player can prepare; the rich and the prince stay a surprise.
+        void RollNextParty()
+        {
+            nextParty.Clear();
+            var lvl = PartyLevel;
+            var size = Random.Range(PartySizeMin, PartySizeMax + 1);
+            if (heroPending)
+            {
+                heroPending = false;
+                nextParty.Add((DB.Heroes[(level / 3 - 1) % DB.Heroes.Count], lvl, null));
+            }
+            if (returning.Count > 0 && Random.value < 0.5f)
+            {
+                var r = Random.Range(0, returning.Count);
+                nextParty.Add(returning[r]);
+                returning.RemoveAt(r);
+            }
+            var pool = DB.Classes.FindAll(c => c.role != Role.Leader);
+            while (nextParty.Count < size)
+            {
+                var i = nextParty.Count;
+                var c = Random.value < RabbleShare ? DB.Rabble[Random.Range(0, DB.Rabble.Count)]
+                    : i == 0 && size >= 3 ? DB.Classes.Find(x => x.role == Role.Tank)
+                    : i == 1 && lvl >= 3 && size >= 5 ? DB.Classes.Find(x => x.role == Role.Leader)
+                    : pool[Random.Range(0, pool.Count)];
+                nextParty.Add((c, lvl, null));
+            }
+        }
+
+        public string NextPartyText()
+        {
+            var counts = new Dictionary<string, int>();
+            var order = new List<string>();
+            var weak = new HashSet<string>();
+            foreach (var (c, lvl, n) in nextParty)
+            {
+                var key = n != null ? $"<color=#ff9a4a>{n} — мститель, ур. {lvl}</color>" : c.hero ? $"<color=#e090ff><b>ГЕРОЙ {c.name}</b></color>" : c.name;
+                if (!counts.ContainsKey(key)) { counts[key] = 0; order.Add(key); }
+                counts[key]++;
+                if (c.weak != Attr.None) weak.Add(DB.AttrName(c.weak));
+            }
+            var list = new List<string>();
+            foreach (var k in order) list.Add(counts[k] > 1 ? $"{k} ×{counts[k]}" : k);
+            var lvlText = nextParty.Count > 0 ? nextParty[nextParty.Count - 1].lvl : 1;
+            return $"{nextParty.Count} чел., ур. {lvlText}: " + string.Join(", ", list) +
+                   (weak.Count > 0 ? $"\n<color=#9cf>уязвимы к: {string.Join(", ", weak)}</color>" : "");
+        }
+
+        void SpawnParty()
+        {
+            if (nextParty.Count == 0) RollNextParty();
+            var plvl = nextParty[nextParty.Count - 1].lvl;
+            var p = new Party { level = plvl, tactics = Mathf.Min(4, plvl), known = new Dictionary<int, RoomSeen>(rumors), size = nextParty.Count };
+            var rabble = 0;
+            foreach (var (planned, lvl, savedName) in nextParty)
+            {
+                var c = planned;
+                var roll = Random.value;
+                if (!c.hero && savedName == null) c = roll < RichChance ? DB.Rich : roll < RichChance + PrinceChance ? DB.Prince : c;
+                if (c.rabble) rabble++;
+                if (c.hero) p.hero = true;
+                var a = new GameObject("Adventurer").AddComponent<Adventurer>();
+                a.Setup(c, lvl, p);
+                p.members.Add(a);
+                adventurers.Add(a);
+                a.EnterRoom(rooms[0], true);
+                if (savedName != null)
+                {
+                    a.name = savedName;
+                    a.maxCourage += 20; // angry: harder to scare away this time
+                    a.courage = a.maxCourage;
+                    Log($"<color=#ff9a4a>{a.name} вернулся отомстить (ур. {lvl})!</color>");
+                }
+                if (c.arrival != null)
+                {
+                    var msg = string.Format(c.arrival, a.name);
+                    Log($"<color=#ffd84a>{msg}</color>");
+                    ui.Toast(msg);
+                    Sfx.Chime();
+                }
+            }
+            if (rabble == p.size) p.tactics = 1; // a mob of beggars has no plan
+            if (p.hero) p.tactics = 4;
+            parties.Add(p);
+            var rumorsText = p.known.Count > 0 ? $", знают слухи о {p.known.Count} комн." : "";
+            Log(rabble == p.size ? $"Пришли оборванцы: {p.size} чел. с палками и ржавыми ножами{rumorsText}"
+                : $"Пришёл отряд: {p.size} чел., уровень {p.level}" + (rabble > 0 ? $", из них оборванцев {rabble}" : "") + rumorsText);
+            RollNextParty();
+            Notify();
+        }
+
+        void Summary(Party p, string end)
+        {
+            var s = $"Итог отряда из {p.size}: погибло {p.dead}, сбежало {p.fled}" +
+                    (p.lootValue > 0 ? $", добыча на {p.lootValue} мон." : "") +
+                    (p.trapHits > 0 ? $", ловушки сработали {p.trapHits} раз" : "") +
+                    (end != null ? $" — {end}" : "");
+            Log($"<color=#9cf>{s}</color>");
+            ui.Toast(s);
+        }
+
+        void RandomEvent()
+        {
+            switch (Random.Range(0, 4))
+            {
+                case 0:
+                    fairUntil = Time.time + 60f;
+                    Event("Ярмарка в городе! 60 секунд торговец платит за добычу вдвое.");
+                    break;
+                case 1:
+                    popularity += 8;
+                    Event("Бард спел балладу о вашем подземелье: популярность +8.");
+                    break;
+                case 2:
+                    var have = new List<Attr>();
+                    foreach (var (k, v) in resources) if (v > 0) have.Add(k);
+                    if (have.Count > 0)
+                    {
+                        var a = have[Random.Range(0, have.Count)];
+                        resources[a]--;
+                        Event($"Крысы прогрызли склад: пропал ресурс «{DB.AttrName(a)}».");
+                    }
+                    else
+                    {
+                        var lost = money / 10;
+                        money -= lost;
+                        Event($"Крысы прогрызли казну: −{lost} мон.");
+                    }
+                    break;
+                default:
+                    var bonus = 50 + 25 * level;
+                    money += bonus;
+                    Event($"Босс в хорошем настроении: премия +{bonus} мон.");
+                    break;
+            }
+        }
+
+        void Event(string msg)
+        {
+            Log($"<color=#ffd84a>Событие: {msg}</color>");
+            ui.Toast(msg);
+            Sfx.Chime();
+            Notify();
+        }
+
+        // Unknown rooms are a coin toss; rumored treasure pulls, rumored traps and strong monsters push away.
+        int ChooseNext(Party p, Room r)
+        {
+            var power = Mathf.Max(1f, p.Power());
+            var best = r.next[0];
+            var bestScore = float.MinValue;
+            foreach (var n in r.next)
+            {
+                var score = Random.value;
+                score += rooms[n].Count(rooms[n].treasures) * 0.3f; // they hear the chests clink
+                if (p.known.TryGetValue(n, out var s)) score += s.treasureValue * 0.5f - s.TrapCount * 0.4f - s.monsterPower / power;
+                if (score > bestScore) { bestScore = score; best = n; }
+            }
+            return best;
+        }
+
+        void StartTransit(Adventurer a, int from, int to, float duration)
+        {
+            a.inTransit = true;
+            a.transitFrom = from;
+            a.transitTo = to;
+            a.transitT = 0;
+            a.transitDur = duration;
+            a.gameObject.SetActive(false);
+        }
+
+        public void StartFleeing(Adventurer a)
+        {
+            a.fleeing = true;
+            Log($"{a.name} в ужасе бежит из подземелья!");
+            FloatText.Spawn(a, "А-А-А!", new Color(1f, 0.9f, 0.3f), 0.5f);
+            if (Viewing == a.room) Sfx.Scream();
+            Notify();
+        }
+
+        // A fleeing adventurer reached the left door: back to the previous room, or out if this is the entrance.
+        public void LeaveBackward(Adventurer a)
+        {
+            var cur = a.room.index;
+            if (cur == 0) { Escape(a, "сбежал"); return; }
+            var i = a.path.LastIndexOf(cur);
+            var prev = i > 0 ? a.path[i - 1] : 0;
+            if (i >= 0) a.path.RemoveRange(i, a.path.Count - i);
+            StartTransit(a, cur, prev, 6f / a.speed);
+        }
+
+        void Escape(Adventurer a, string how)
+        {
+            a.gone = true;
+            foreach (var (roomIndex, s) in a.seen) rumors[roomIndex] = s;
+            var stolen = 0f;
+            foreach (var t in a.carried) stolen += t.interest;
+            popularity += 1.5f + a.seen.Count * 0.3f + stolen * 2f;
+            a.party.fled++;
+            if (!a.cls.rich && !a.cls.hero && returning.Count < 6 && Random.value < 0.5f) returning.Add((a.cls, a.level + 1, a.name));
+            Log($"{a.name} {how} и разносит слухи о {a.seen.Count} комн." + (a.carried.Count > 0 ? $" Унёс сокровищ: {a.carried.Count}" : ""));
+            Destroy(a.gameObject);
+            Notify();
+        }
+
+        void ReachedManager(Party p, List<Adventurer> adv)
+        {
+            lives--;
+            parties.Remove(p);
+            var stolen = money / 4;
+            money -= stolen;
+            Log($"<color=#ff6060>Отряд ворвался в кабинет менеджера и украл {stolen} мон.! Осталось жизней: {lives}</color>");
+            foreach (var a in adv) Escape(a, "добрался до менеджера");
+            Summary(p, $"прорвался к менеджеру и украл {stolen} мон.");
+            if (lives > 0) return;
+            gameOver = true;
+            Time.timeScale = 0;
+            ui.ShowGameOver();
+        }
+
+        public void OnAdventurerKilled(Adventurer a)
+        {
+            kills++;
+            loot.Add(a.gear);
+            a.party.dead++;
+            a.party.lootValue += a.gear.value;
+            if (Viewing == a.room) Sfx.Death();
+            foreach (var m in a.room.monsters)
+                if (m && !m.Dead) m.GainXp();
+            if (a.cls.hero)
+            {
+                popularity += 5;
+                ui.Toast($"Герой {a.name} пал в вашем подземелье! Слава растёт.");
+                Sfx.Fanfare();
+            }
+            foreach (var t in a.carried)
+                if (!HandFull) hand.Add(new Card { kind = CardKind.Treasure, treasure = t });
+                else loot.Add(new Loot { name = t.name, value = t.cost });
+            a.carried.Clear();
+            if (a.cls.role is Role.Mage or Role.Healer && Random.value < 0.2f)
+            {
+                var res = (Attr)Random.Range(1, 4);
+                resources[res]++;
+                Log($"С мага выпал ресурс: {DB.AttrName(res)}!");
+            }
+            foreach (var o in adventurers)
+                if (o && o != a && !o.Dead && !o.inTransit && o.room == a.room) o.Scare(12);
+            Log($"{a.name} принесён в жертву боссу ({kills}/{Goal})");
+            if (kills >= Goal) LevelComplete();
+            Notify();
+        }
+
+        public void OnMonsterKilled(Monster m)
+        {
+            foreach (var o in adventurers)
+                if (o && !o.Dead && !o.inTransit && o.room == m.room) o.Encourage(4);
+            Log($"Монстр «{m.name}» погиб в комнате «{m.room.name}»");
+            Notify();
+        }
+
+        public void TrapFlash(Room r, PlacedTrap t)
+        {
+            Room.Flash(t);
+            if (Viewing == r) { Sfx.Trap(); ui.Shake(0.25f); }
+            StartCoroutine(Unflash(r));
+        }
+
+        IEnumerator Unflash(Room r)
+        {
+            yield return new WaitForSeconds(0.3f);
+            r.RefreshViews(Selected);
+        }
+
+        // ---------- cards ----------
+
+        public void Select(int i)
+        {
+            selected = selected == i ? -1 : i;
+            Notify();
+        }
+
+        public void ClickRoom(Room r, Vector3 local)
+        {
+            var card = Selected;
+            if (card?.kind == CardKind.Trap) { PlaceTrap(r, local, card); return; }
+            if (card == null && r.TrapNear(local, 0.7f) is { } near) { PickUpTrap(r, near); return; }
+
+            var cell = -1;
+            var best = 1.4f;
+            for (var i = 0; i < r.slots.Length; i++)
+            {
+                var d = Vector2.Distance(local, r.slots[i] + new Vector3(0, 0.5f));
+                if (d < best) { best = d; cell = i; }
+            }
+            if (cell < 0) return;
+
+            if (card == null) { PickUp(r, cell); return; }
+            if (!r.Accepts(card.kind))
+            {
+                Log($"«{card.Title}» сюда не поставить: {(card.kind == CardKind.Monster ? "монстров — в комнаты монстров" : "сокровища — в сокровищницы")}");
+                return;
+            }
+            if (r.Occupied(cell, card.kind)) { Log("Ячейка занята"); return; }
+
+            switch (card.kind)
+            {
+                case CardKind.Monster:
+                    var m = new GameObject("Monster").AddComponent<Monster>();
+                    m.Setup(r, cell, card.monster, card.attr, card.hpFrac, card.mlevel, card.xp);
+                    r.monsters[cell] = m;
+                    break;
+                default:
+                    r.treasures[cell] = card.treasure;
+                    break;
+            }
+            hand.RemoveAt(selected);
+            selected = -1;
+            Log($"«{card.Title}» поставлен в «{r.name}»");
+            Notify();
+        }
+
+        void PickUp(Room r, int cell)
+        {
+            var m = r.monsters[cell];
+            if (!m && r.treasures[cell] == null) return;
+            if (HandFull) { Log("Рука полна"); return; }
+            if (r.HasAdventurers()) { Log("Нельзя забирать, пока в комнате авантюристы"); return; }
+
+            if (m)
+            {
+                hand.Add(new Card { kind = CardKind.Monster, monster = m.def, attr = m.attr, hpFrac = m.hp / m.maxHp, mlevel = m.mlevel, xp = m.xp });
+                r.monsters[cell] = null;
+                m.room = null;
+                Destroy(m.gameObject);
+            }
+            else
+            {
+                hand.Add(new Card { kind = CardKind.Treasure, treasure = r.treasures[cell] });
+                r.treasures[cell] = null;
+            }
+            Log($"Забрано в руку из «{r.name}»");
+            Notify();
+        }
+
+        // A trap goes on any free spot of any room's floor.
+        void PlaceTrap(Room r, Vector3 local, Card card)
+        {
+            if (!Room.Walk.Contains(local)) { Log("Ловушку ставят на пол комнаты"); return; }
+            if (r.TrapNear(local, 0.9f) != null) { Log("Слишком близко к другой ловушке"); return; }
+            r.AddTrap(card.trap, local);
+            hand.RemoveAt(selected);
+            selected = -1;
+            Log($"«{card.Title}» поставлена в «{r.name}»");
+            Notify();
+        }
+
+        void PickUpTrap(Room r, PlacedTrap t)
+        {
+            if (HandFull) { Log("Рука полна"); return; }
+            if (r.HasAdventurers()) { Log("Нельзя забирать, пока в комнате авантюристы"); return; }
+            hand.Add(new Card { kind = CardKind.Trap, trap = t.def });
+            r.RemoveTrap(t);
+            Log($"Ловушка «{t.def.name}» забрана в руку");
+            Notify();
+        }
+
+        // ---------- trader, incubator, auction ----------
+
+        public void Sell(int i)
+        {
+            money += loot[i].value * SellMul;
+            loot.RemoveAt(i);
+            Sfx.Coin();
+            Notify();
+        }
+
+        public void SellAll()
+        {
+            foreach (var l in loot) money += l.value * SellMul;
+            loot.Clear();
+            Sfx.Coin();
+            Notify();
+        }
+
+        // One more cell for monsters or chests; each costs more than the last.
+        public void Expand(Room r)
+        {
+            if (!r.CanExpand || money < r.ExpandCost) return;
+            money -= r.ExpandCost;
+            r.AddSlot();
+            Log($"Комната «{r.name}» расширена: ячеек {r.slots.Length}");
+            Notify();
+        }
+
+        public void Buy(Card card, int cost)
+        {
+            if (money < cost || HandFull) return;
+            money -= cost;
+            hand.Add(card);
+            Notify();
+        }
+
+        public void Incubate(MonsterDef d)
+        {
+            var slot = Array.Find(incubator, s => s.def == null);
+            if (slot == null || money < d.cost) return;
+            money -= d.cost;
+            slot.def = d;
+            slot.t = 0;
+            slot.attr = Attr.None;
+            if (incubAttr != Attr.None && resources[incubAttr] > 0)
+            {
+                resources[incubAttr]--;
+                slot.attr = incubAttr;
+                if (resources[incubAttr] == 0) incubAttr = Attr.None;
+            }
+            Notify();
+        }
+
+        void LevelComplete()
+        {
+            inAuction = true;
+            lastSalary = 150 + 100 * level;
+            money += lastSalary;
+            foreach (var a in adventurers)
+                if (a) Destroy(a.gameObject);
+            adventurers.Clear();
+            parties.Clear();
+            RollLots();
+            Time.timeScale = 0;
+            Log($"Уровень {level} пройден! Зарплата от босса: {lastSalary}");
+            Sfx.Fanfare();
+            ui.ShowAuction();
+        }
+
+        void RollLots()
+        {
+            lots.Clear();
+            static int Price(float p) => Mathf.RoundToInt(p * Random.Range(0.8f, 1.3f));
+            foreach (var res in new[] { Attr.Fire, Attr.Stone, Attr.Troll })
+                lots.Add(new Lot { title = $"Ресурс: {DB.AttrName(res)} ({DB.AttrEffect(res)})", price = Price(50), buy = () => resources[res]++ });
+            var locked = DB.Monsters.FindAll(m => !m.hireOnly && !unlocked.Contains(m.id));
+            for (var i = 0; i < 3 && locked.Count > 0; i++)
+            {
+                var m = locked[Random.Range(0, locked.Count)];
+                locked.Remove(m);
+                lots.Add(new Lot { title = $"Рецепт: {m.name} (HP {m.hp}, броня {m.armor}, урон {m.damage})", price = Price(m.cost * 3), buy = () => unlocked.Add(m.id) });
+            }
+            foreach (var m in DB.Monsters.FindAll(x => x.hireOnly))
+                lots.Add(new Lot { title = $"Нанять: {m.name} (HP {m.hp}, урон {m.damage})", price = Price(m.cost), needsHand = true, buy = () => hand.Add(MonsterCard(m)) });
+        }
+
+        public void BuyLot(Lot lot)
+        {
+            if (lot.sold || money < lot.price || (lot.needsHand && HandFull)) return;
+            money -= lot.price;
+            lot.sold = true;
+            lot.buy();
+            Notify();
+        }
+
+        public void NextLevel()
+        {
+            level++;
+            kills = 0;
+            inAuction = false;
+            spawnTimer = 25f;
+            if (level % 3 == 0) { heroPending = true; RollNextParty(); }
+            Time.timeScale = paused ? 0 : 1;
+            Log($"Уровень {level}: нужно {Goal} жертв");
+            Notify();
+        }
+
+        public void TogglePause()
+        {
+            paused = !paused;
+            Time.timeScale = paused || inAuction || gameOver ? 0 : 1;
+        }
+
+        public void Restart()
+        {
+            Time.timeScale = 1;
+            SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+        }
+    }
+}
