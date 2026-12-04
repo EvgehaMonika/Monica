@@ -23,7 +23,7 @@ namespace Dungeon
             def = d;
             attr = a;
             name = d.name + DB.AttrSuffix(a) + DB.Stars(lvl);
-            maxHp = d.hp * (a == Attr.Troll ? 1.5f : 1f) * DB.LevelMul(lvl);
+            maxHp = d.hp * (a == Attr.Troll ? 1.5f : 1f) * DB.LevelMul(lvl) * (1f + 0.1f * Meta.Level("flesh"));
             hp = maxHp * hpFrac;
             armor = d.armor + (a == Attr.Stone ? 5f : 0f);
             damage = d.damage * (a == Attr.Fire ? 1.5f : 1f) * DB.LevelMul(lvl);
@@ -119,7 +119,18 @@ namespace Dungeon
             var b = 1f;
             if (attr != Attr.None && attr == a.cls.weak) { b *= 2f; FloatText.Spawn(a, "СЛАБОСТЬ!", new Color(1f, 0.6f, 0.1f), 0.5f); }
             if (ranged && a.Slowed) b *= 1.5f;
-            return b;
+            // Synergies: a pack of the same kind fights better together, and a boss beast leads the others.
+            var pack = 0;
+            var led = false;
+            foreach (var m in room.monsters)
+            {
+                if (!m || m == this || m.Dead) continue;
+                if (m.def == def) pack++;
+                if (m.def.boss && !def.boss) led = true;
+            }
+            b *= 1f + 0.1f * Mathf.Min(3, pack);
+            if (led) b *= 1.2f;
+            return b * (1f + DungeonGame.I.monsterAura);
         }
 
         // Every kill in its room teaches it: 3, 6, 9 kills give the next star (up to three).
@@ -134,6 +145,7 @@ namespace Dungeon
             damage *= mul;
             name = def.name + DB.AttrSuffix(attr) + DB.Stars(mlevel);
             FloatText.Spawn(this, "★ УРОВЕНЬ!", Color.yellow, 0.6f);
+            if (mlevel == 3) DungeonGame.I.Achieve("veteran");
             DungeonGame.I.Log($"<color=#ffe14a>«{name}» набрался опыта и стал сильнее!</color>");
         }
 

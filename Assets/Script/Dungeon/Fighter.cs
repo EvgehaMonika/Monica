@@ -45,6 +45,7 @@ namespace Dungeon
             anim = b.AddComponent<Anim>();
             anim.Init(folder, ranged, cooldown);
             headY = SpriteLib.FrameUnits * scale * 0.62f;
+            SpriteLib.AddShadow(transform, new Vector3(0, 0.06f), 0.55f * scale);
             AddBar(new Color(0.2f, 0.9f, 0.2f), () => hp / maxHp);
         }
 

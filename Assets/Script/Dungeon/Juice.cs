@@ -116,6 +116,53 @@ namespace Dungeon
             return pad + arp;
         }
 
+        public static void TrapOf(string id)
+        {
+            switch (id)
+            {
+                case "gas": Play("t_gas", 0.6f, t => Noise() * 0.5f * Mathf.Min(1f, t * 20f) * Mathf.Exp(-t * 4f), 0.5f); break;
+                case "fire": Play("t_fire", 0.5f, t => (Noise() * 0.6f + Mathf.Sin(2 * Mathf.PI * (120f + 200f * t) * t) * 0.4f) * Mathf.Exp(-t * 5f), 0.55f); break;
+                case "terror": case "turn": Play("t_rune", 0.8f, t => (Mathf.Sin(2 * Mathf.PI * 220f * t) + Mathf.Sin(2 * Mathf.PI * 233f * t)) * 0.3f * Mathf.Exp(-t * 3f), 0.55f); break;
+                case "net": Play("t_net", 0.3f, t => Mathf.Sin(2 * Mathf.PI * 60f * t) * Mathf.Exp(-t * 14f) + Noise() * 0.3f * Mathf.Exp(-t * 30f), 0.6f); break;
+                default: Play("t_spike", 0.25f, t => (Sq(1800f - 3000f * t, t) * 0.25f + Noise() * 0.4f) * Mathf.Exp(-t * 18f), 0.5f); break;
+            }
+        }
+
+        static AudioSource battle;
+        static float battleMix;
+
+        // While a fight is on somewhere, a faster loop with drums fades in over the calm one.
+        public static void Battle(bool on, float volume)
+        {
+            if (!music) return;
+            if (!battle)
+            {
+                battle = new GameObject("BattleMusic").AddComponent<AudioSource>();
+                battle.loop = true;
+                battle.ignoreListenerPause = true;
+                battle.clip = Clip("music_battle", 8f, BattleWave);
+                battle.volume = 0;
+                battle.Play();
+            }
+            battleMix = Mathf.MoveTowards(battleMix, on ? 1f : 0f, Time.unscaledDeltaTime * 0.7f);
+            music.volume = volume * 0.6f * (1f - battleMix);
+            battle.volume = volume * 0.6f * battleMix;
+        }
+
+        static float BattleWave(float t)
+        {
+            var bar = (int)(t / 1f) % 8;
+            float[] bass = { 55f, 55f, 65.4f, 61.7f, 55f, 55f, 73.4f, 65.4f };
+            var beat = t % 0.25f;
+            var kick = (int)(t / 0.25f) % 2 == 0 ? Mathf.Sin(2 * Mathf.PI * (60f - 80f * beat) * beat) * Mathf.Exp(-beat * 22f) * 0.5f : 0f;
+            var snare = (int)(t / 0.25f) % 4 == 2 ? Noise() * Mathf.Exp(-beat * 30f) * 0.25f : 0f;
+            var b = bass[bar];
+            var line = 0.18f * (Mathf.Sin(2 * Mathf.PI * b * t) > 0 ? 1f : -1f) * 0.5f + 0.12f * Mathf.Sin(2 * Mathf.PI * b * 2f * t);
+            var step = (int)(t / 0.125f);
+            var lead = 0.06f * Mathf.Sin(2 * Mathf.PI * b * 4f * (step % 3 == 0 ? 1.5f : step % 3 == 1 ? 1.2f : 1f) * t) * Mathf.Exp(-(t % 0.125f) * 12f);
+            return kick + snare + line + lead;
+        }
+
         public static void Hit() => Play("hit", 0.12f, t => Noise() * Mathf.Exp(-t * 35f), 0.35f, 0.07f);
         public static void Coin() => Play("coin", 0.3f, t => Sq(t < 0.07f ? 1320f : 1760f, t) * 0.3f * Mathf.Exp(-t * 7f), 0.5f);
         public static void Trap() => Play("trap", 0.35f, t => Mathf.Sin(2 * Mathf.PI * 90f * t) * Mathf.Exp(-t * 10f) + Noise() * 0.6f * Mathf.Exp(-t * 25f), 0.6f);

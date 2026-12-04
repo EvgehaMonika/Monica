@@ -49,7 +49,7 @@ namespace Dungeon
         [Serializable] class CardSave { public int kind, attr, mlevel, xp; public string id; public float hpFrac = 1f; }
         [Serializable] class MonsterSave { public int cell, attr, mlevel, xp; public string id; public float hpFrac; }
         [Serializable] class TrapSave { public string id; public float x, y; }
-        [Serializable] class RoomSave { public bool locked; public int slots; public List<MonsterSave> monsters = new(); public List<string> treasures = new(); public List<TrapSave> traps = new(); }
+        [Serializable] class RoomSave { public bool locked; public int slots; public string effect; public List<MonsterSave> monsters = new(); public List<string> treasures = new(); public List<TrapSave> traps = new(); }
         [Serializable] class LootSave { public string name; public int value; }
         [Serializable] class PrisonerSave { public string name; public int level; public LootSave gear; }
         [Serializable] class IncubatorSave { public string id; public int attr; public float t; }
@@ -57,7 +57,8 @@ namespace Dungeon
         [Serializable]
         class SaveData
         {
-            public int money, kills, level, lives, wrath;
+            public int money, kills, level, lives, wrath, mode, difficulty, totalKills, wrathPower;
+            public float monsterAura;
             public float popularity;
             public int[] resources = new int[3];
             public List<string> unlocked = new();
@@ -68,13 +69,15 @@ namespace Dungeon
             public List<RoomSave> rooms = new();
         }
 
-        static string FilePath => Path.Combine(Application.persistentDataPath, "dungeon_save.json");
+        // Slot 1 keeps the old file name, so a save made before slots existed is still found.
+        static string FilePath => Path.Combine(Application.persistentDataPath, Meta.Slot == 0 ? "dungeon_save.json" : $"dungeon_save{Meta.Slot + 1}.json");
         public static bool Exists => File.Exists(FilePath);
         public static void Delete() { if (Exists) File.Delete(FilePath); }
 
         public static void Save(DungeonGame g)
         {
-            var d = new SaveData { money = g.money, kills = g.kills, level = g.level, lives = g.lives, wrath = g.wrath, popularity = g.popularity };
+            var d = new SaveData { money = g.money, kills = g.kills, level = g.level, lives = g.lives, wrath = g.wrath, popularity = g.popularity,
+                mode = Meta.Mode, difficulty = Meta.Difficulty, totalKills = g.totalKills, wrathPower = g.wrathPower, monsterAura = g.monsterAura };
             for (var i = 0; i < 3; i++) d.resources[i] = g.resources[(Attr)(i + 1)];
             d.unlocked.AddRange(g.unlocked);
             foreach (var c in g.hand)
@@ -88,7 +91,7 @@ namespace Dungeon
             foreach (var s in g.incubator) d.incubator.Add(new IncubatorSave { id = s.def?.id ?? "", attr = (int)s.attr, t = s.t });
             foreach (var r in g.rooms)
             {
-                var rs = new RoomSave { locked = r.locked, slots = r.slots.Length };
+                var rs = new RoomSave { locked = r.locked, slots = r.slots.Length, effect = r.effect };
                 for (var i = 0; i < r.slots.Length; i++)
                 {
                     var m = r.monsters[i];
@@ -111,6 +114,8 @@ namespace Dungeon
             if (d == null || d.rooms.Count != g.rooms.Count) return false;
 
             g.money = d.money; g.kills = d.kills; g.level = d.level; g.lives = d.lives; g.wrath = d.wrath; g.popularity = d.popularity;
+            Meta.Mode = d.mode; Meta.Difficulty = d.difficulty;
+            g.totalKills = d.totalKills; g.wrathPower = d.wrathPower; g.monsterAura = d.monsterAura;
             for (var i = 0; i < 3; i++) g.resources[(Attr)(i + 1)] = d.resources[i];
             g.unlocked.Clear();
             g.unlocked.UnionWith(d.unlocked);
@@ -134,11 +139,13 @@ namespace Dungeon
                 g.incubator[i].attr = (Attr)s.attr;
                 g.incubator[i].t = s.t;
             }
+            var hasEffects = d.rooms.Exists(x => !string.IsNullOrEmpty(x.effect));
             for (var i = 0; i < g.rooms.Count; i++)
             {
                 var r = g.rooms[i];
                 var rs = d.rooms[i];
                 if (r.locked && !rs.locked) g.BuildRoom(r, true);
+                if (hasEffects) r.effect = string.IsNullOrEmpty(rs.effect) ? null : rs.effect; // an old save has none: keep the classic layout
                 while (r.slots.Length < rs.slots && r.CanExpand) r.AddSlot();
                 foreach (var m in rs.monsters)
                 {

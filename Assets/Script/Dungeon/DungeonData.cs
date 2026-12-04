@@ -51,7 +51,7 @@ namespace Dungeon
         public Color shot = Color.white;
         public Color tint = Color.white;
         public int gearMin, gearMax;           // fixed price range of the gear; 0 = priced by level
-        public bool rabble, rich, hero, trapBlind;
+        public bool rabble, rich, hero, trapBlind, cleanse, thief; // cleanse: sprung traps crumble; thief: fast, slips past traps
         public Attr weak;                      // monsters with this attribute hit them twice as hard
         public string arrival;                 // logged when one walks in
     }
@@ -198,6 +198,17 @@ namespace Dungeon
             new() { name = "Тень Кагэ", role = Role.Rogue, folders = new[] { "Kunoichi" }, hp = 260, speed = 3f, strength = 20, defense = 4, courage = 250, range = 1.2f, cooldown = 0.6f,
                 hero = true, weak = Attr.Troll, gear = new[] { "Клинок тени" }, gearMin = 250, gearMax = 400, tint = new Color(0.8f, 0.8f, 0.95f),
                 arrival = "ГЕРОЙ {0} идёт за головой менеджера! Слабость: кровь тролля." },
+        };
+
+        // Every fifth level a special party is led by one of these.
+        public static readonly List<AdvClass> BossLeaders = new()
+        {
+            new() { name = "Паладин Ульрих Светлый", role = Role.Tank, folders = new[] { "Knight_2" }, hp = 560, speed = 1.4f, strength = 24, defense = 12, courage = 300, range = 1.4f, cooldown = 1.1f,
+                hero = true, cleanse = true, weak = Attr.Stone, gear = new[] { "Святой щит" }, gearMin = 350, gearMax = 500, tint = new Color(1f, 1f, 0.8f),
+                arrival = "ОСОБЫЙ ОТРЯД! {0} несёт святой свет: ловушки под его ногами рассыпаются в прах." },
+            new() { name = "Лис, король воров", role = Role.Rogue, folders = new[] { "Ninja_Peasant" }, hp = 240, speed = 3.2f, strength = 16, defense = 4, courage = 300, range = 1.2f, cooldown = 0.6f,
+                hero = true, thief = true, weak = Attr.Fire, gear = new[] { "Отмычки короля воров" }, gearMin = 300, gearMax = 450, tint = new Color(1f, 0.85f, 0.7f),
+                arrival = "ОСОБЫЙ ОТРЯД! {0} пришёл за сокровищами: быстрый и почти не попадает в ловушки." },
         };
 
         public static float LevelMul(int mlevel) => 1f + 0.25f * mlevel;

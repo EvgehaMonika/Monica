@@ -71,9 +71,9 @@ namespace Dungeon
             level = lvl;
             party = p;
             var mul = 1f + 0.2f * (lvl - 1);
-            maxHp = hp = c.hp * mul;
+            maxHp = hp = c.hp * mul * Meta.EnemyMul;
             maxMana = mana = c.mana * mul;
-            damage = c.strength * mul;
+            damage = c.strength * mul * Meta.EnemyMul;
             armor = c.defense * (1f + 0.15f * (lvl - 1));
             speed = baseSpeed = c.speed;
             range = c.range;
@@ -117,6 +117,7 @@ namespace Dungeon
             // Rumors said exactly these monsters stand exactly here: the party has a plan for them.
             prepared = party.known.TryGetValue(r.index, out var rumor) && rumor.monsterCount > 0 && rumor.monsterSig == r.MonsterSignature();
             if (seen[r.index].monsterPower > party.Power() * 1.2f) Scare(10);
+            if (r.effect == "torture") { Scare(15); FloatText.Spawn(this, "стоны...", new Color(0.8f, 0.5f, 1f), 0.4f); }
         }
 
         public void Scare(float amount)
@@ -137,7 +138,7 @@ namespace Dungeon
         {
             if (Dead || inTransit) return;
             if (maxMana > 0) mana = Mathf.Min(maxMana, mana + (cls.role == Role.Healer ? 4f : 3f) * Time.deltaTime);
-            speed = Slowed ? baseSpeed * 0.5f : baseSpeed;
+            speed = (Slowed ? baseSpeed * 0.5f : baseSpeed) * (room.effect == "damp" ? 0.7f : 1f);
             if (Time.time < burnUntil && Time.time >= nextBurn)
             {
                 nextBurn = Time.time + 1f;
@@ -180,7 +181,7 @@ namespace Dungeon
                 if (passedTraps.Contains(t) || Mathf.Abs(Pos.x - t.pos.x) > 0.4f || Mathf.Abs(Pos.y - t.pos.y) > 1f) continue;
                 passedTraps.Add(t);
                 var trap = t.def;
-                var avoid = cls.trapBlind ? 0f : (knownTraps.Contains(t) ? 0.75f : 0.05f) + (cls.role == Role.Rogue ? 0.3f : 0f);
+                var avoid = cls.trapBlind ? 0f : cls.thief ? 0.85f : (knownTraps.Contains(t) ? 0.75f : 0.05f) + (cls.role == Role.Rogue ? 0.3f : 0f);
                 knownTraps.Add(t);
                 if (Random.value < avoid) { DungeonGame.I.Log($"{name} обошёл ловушку «{trap.name}»"); continue; }
                 DungeonGame.I.TrapFlash(room, t);
@@ -188,7 +189,14 @@ namespace Dungeon
                 party.trapHits++;
                 if (trap.slow > 0) { slowUntil = Time.time + trap.slow; FloatText.Spawn(this, "замедлен", new Color(0.5f, 1f, 0.4f), 0.5f); }
                 Scare(8 + trap.fear);
-                if (trap.damage > 0) TakeHit(trap.damage * (1f + 0.1f * (DungeonGame.I.level - 1)), true);
+                if (trap.damage > 0) TakeHit(trap.damage * (1f + 0.1f * (DungeonGame.I.level - 1)) * (1f + 0.15f * Meta.Level("traps")), true);
+                if (cls.cleanse)
+                {
+                    DungeonGame.I.Log($"<color=#fff0a0>Святой свет {name}: ловушка «{trap.name}» рассыпалась</color>");
+                    room.RemoveTrap(t);
+                    if (Dead) return;
+                    break; // the list just changed
+                }
                 if (Dead) return;
                 if (trap.burn > 0) { burnUntil = Time.time + trap.burn; nextBurn = Time.time + 1f; }
                 if (trap.capture && !cls.hero && (cls.rabble || hp < maxHp * 0.6f) && DungeonGame.I.Capture(this)) return;

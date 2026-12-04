@@ -32,14 +32,146 @@ namespace Dungeon
             return null;
         }
 
+        public const float PixelsPerUnit = 20f; // one texel density for backdrops; character frames (48 px) land close to it
+
         public static Sprite Background(int index)
         {
             if (backgrounds.TryGetValue(index, out var s) && s) return s;
-            var tex = Resources.Load<Texture2D>($"DG/BG/Battleground{index}");
-            s = tex ? Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f) : Square;
+            var tex = DungeonBackdrop(index);
+            s = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), PixelsPerUnit);
             backgrounds[index] = s;
             return s;
         }
+
+        static float Hash(int x, int y, int seed = 0)
+        {
+            unchecked
+            {
+                var h = x * 374761393 + y * 668265263 + seed * 982451653;
+                h = (h ^ (h >> 13)) * 1274126177;
+                return ((h ^ (h >> 16)) & 0xffff) / 65535f;
+            }
+        }
+
+        // One dungeon hall in the game's pixel style: brick back wall with pillars and torches, flagstone floor.
+        // The variant changes the stone's colour and the dirt on it, so every room is the same place, only older or damper.
+        static Texture2D DungeonBackdrop(int variant)
+        {
+            const int w = 384, h = 216, floorTop = 96; // world y = px / 20 - 5.4: fighters stand on y < -0.6
+            var stone = variant switch
+            {
+                1 => new Color(0.46f, 0.43f, 0.41f),   // grey stone
+                2 => new Color(0.38f, 0.44f, 0.36f),   // mossy
+                3 => new Color(0.5f, 0.38f, 0.33f),    // red sandstone
+                _ => new Color(0.36f, 0.4f, 0.48f),    // cold blue
+            };
+            var floorStone = Color.Lerp(stone, new Color(0.42f, 0.36f, 0.3f), 0.5f) * 0.85f;
+            var torches = new[] { new Vector2(48, 150), new Vector2(192, 150), new Vector2(336, 150) };
+            var px = new Color[w * h];
+            for (var y = 0; y < h; y++)
+                for (var x = 0; x < w; x++)
+                {
+                    Color c;
+                    if (y >= floorTop)
+                    {
+                        // back wall: 16x8 bricks in running bond, pillars every 144 px
+                        var pl = Mathf.Min(Mathf.Abs(x - 120), Mathf.Abs(x - 264)); // pillars between the torches
+                        var pillar = pl < 11;
+                        var row = (y - floorTop) / 8;
+                        var bx = (x + (row % 2) * 8) / 16;
+                        var inX = (x + (row % 2) * 8) % 16;
+                        var inY = (y - floorTop) % 8;
+                        if (pillar)
+                        {
+                            var side = x < 120 || (x > 140 && x < 264) ? -1 : 1;
+                            c = pl >= 10 ? stone * 0.35f                                   // outline
+                                : side < 0 && pl >= 7 ? stone * 1.15f                      // lit edge
+                                : side > 0 && pl >= 7 ? stone * 0.7f                       // shaded edge
+                                : stone * (0.95f + 0.06f * Hash(x, y / 2, 5));
+                            if ((y - floorTop) % 24 == 0) c = stone * 0.5f;               // drums of the column
+                        }
+                        else if (inY == 0 || inX == 0) c = stone * 0.55f;
+                        else c = stone * (0.82f + 0.2f * Hash(bx, row, variant) + (inY == 7 ? 0.1f : 0f) + 0.05f * Hash(x, y));
+                        c *= Mathf.Lerp(1f, 0.45f, (y - floorTop) / (float)(h - floorTop)); // the ceiling fades into the dark
+                        if (y < floorTop + 3) c = stone * 0.3f;                                    // dark skirting
+                        else if (y < floorTop + 5) c = stone * 1.1f;                          // lit ledge above it
+                    }
+                    else
+                    {
+                        // flagstones: rows get taller towards the viewer
+                        var d = floorTop - y; // 1..96 from the wall
+                        var rowH = 6 + d / 10;
+                        var row = 0; var acc = 0;
+                        while (acc + 6 + acc / 10 <= d) { acc += 6 + acc / 10; row++; }
+                        var inY = d - acc;
+                        var tileW = (6 + acc / 10) * 2 + 6;
+                        var shift = (int)(Hash(row, 7, variant) * tileW);
+                        var tx = (x + shift) / tileW;
+                        var inX = (x + shift) % tileW;
+                        if (inY == 0 || inX == 0) c = floorStone * 0.35f;
+                        else c = floorStone * (0.78f + 0.25f * Hash(tx, row, variant) + 0.06f * Hash(x, y, 3) + (inY == 1 || inX == 1 ? 0.12f : 0f));
+                        c *= Mathf.Lerp(0.7f, 1f, d / 96f) * (rowH > 0 ? 1f : 1f);
+                    }
+                    // dirt of the variant
+                    var n = Hash(x / 3, y / 3, variant + 11);
+                    if (variant == 2 && n > 0.9f && (y < floorTop + 30)) c = Color.Lerp(c, new Color(0.25f, 0.45f, 0.18f), 0.6f);
+                    if (variant == 3 && y < floorTop && n > 0.965f) c = Color.Lerp(c, new Color(0.35f, 0.05f, 0.05f), 0.55f);
+                    if (variant == 4 && y < floorTop && Hash(x / 12, y / 5, 9) > 0.93f) c = Color.Lerp(c, new Color(0.2f, 0.28f, 0.4f), 0.5f);
+                    // warm torch light and a dark vignette
+                    var light = 0.55f;
+                    foreach (var t in torches)
+                    {
+                        var dist = Vector2.Distance(new Vector2(x, y * 1.3f), new Vector2(t.x, t.y * 1.3f));
+                        light += 0.75f * Mathf.Clamp01(1f - dist / 110f);
+                    }
+                    var lit = c * Mathf.Min(light, 1.25f);
+                    lit = Color.Lerp(lit, lit * new Color(1.15f, 0.95f, 0.7f), Mathf.Clamp01(light - 0.6f));
+                    var vx = Mathf.Abs(x - w / 2f) / (w / 2f);
+                    lit *= 1f - 0.45f * vx * vx;
+                    lit = new Color(Mathf.Round(lit.r * 24) / 24, Mathf.Round(lit.g * 24) / 24, Mathf.Round(lit.b * 24) / 24, 1); // a small palette, like hand-made pixel art
+                    px[y * w + x] = lit;
+                }
+            // torches: iron cup, wooden handle, flame
+            foreach (var t in torches)
+                for (var dy = -10; dy <= 10; dy++)
+                    for (var dx = -3; dx <= 3; dx++)
+                    {
+                        int x = (int)t.x + dx, y = (int)t.y + dy;
+                        Color? c = null;
+                        if (dy < -2 && Mathf.Abs(dx) <= 0) c = new Color(0.35f, 0.22f, 0.12f);
+                        else if (dy >= -2 && dy <= -1 && Mathf.Abs(dx) <= 2) c = new Color(0.22f, 0.22f, 0.25f);
+                        else if (dy >= 0 && Mathf.Abs(dx) <= 2 - dy / 4 && dy <= 8) c = dy < 4 && Mathf.Abs(dx) <= 1 ? new Color(1f, 0.92f, 0.55f) : new Color(1f, 0.5f, 0.12f);
+                        if (c.HasValue) px[y * w + x] = c.Value;
+                    }
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            tex.SetPixels(px);
+            tex.Apply();
+            return tex;
+        }
+
+        static Sprite shadow;
+
+        // A soft pixel ellipse that sits under every figure, trap and chest.
+        public static Sprite Shadow => shadow ? shadow : shadow = MakeShadow();
+
+        static Sprite MakeShadow()
+        {
+            const int w = 24, h = 8;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            for (var y = 0; y < h; y++)
+                for (var x = 0; x < w; x++)
+                {
+                    var dx = (x - 11.5f) / 12f;
+                    var dy = (y - 3.5f) / 4f;
+                    var d = dx * dx + dy * dy;
+                    tex.SetPixel(x, y, new Color(0, 0, 0, d > 1f ? 0f : d > 0.55f ? 0.22f : 0.42f));
+                }
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), w); // one unit wide
+        }
+
+        public static SpriteRenderer AddShadow(Transform parent, Vector3 localPos, float width) =>
+            Shape(parent, Shadow, Color.white, localPos, new Vector2(width, width), -2500);
 
         // `square ? ...` rather than ??=: a sprite destroyed with the last Play session is not C# null.
         public static Sprite Square => square ? square : square = Make(4, (x, y) => true);

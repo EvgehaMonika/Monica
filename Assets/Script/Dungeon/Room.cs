@@ -16,6 +16,25 @@ namespace Dungeon
         public bool locked;        // not built yet: shown dim on the blueprint, adventurers can't reach it
         public int[] linkFrom;     // rooms that get a corridor to this one once it is built
         public int buildCost;
+        public string effect;      // damp, crypt, torture, mine or null
+
+        public static string EffectName(string e) => e switch
+        {
+            "damp" => "Сырость",
+            "crypt" => "Проклятый склеп",
+            "torture" => "Стоны пыточной",
+            "mine" => "Золотая жила",
+            _ => null,
+        };
+
+        public static string EffectText(string e) => e switch
+        {
+            "damp" => "авантюристы вязнут в грязи и идут медленнее",
+            "crypt" => "павший здесь встаёт скелетом и бьётся за вас",
+            "torture" => "входящие теряют храбрость",
+            "mine" => "+10 мон. за каждую жертву в этой комнате",
+            _ => "",
+        };
         public Transform arena;
         public Vector3[] slots;    // cells where cards can be placed
         public Monster[] monsters;
@@ -83,6 +102,7 @@ namespace Dungeon
             cellViews[i] = SpriteLib.Shape(arena, SpriteLib.Square, Color.clear, slots[i] + new Vector3(0, 0.5f), new Vector2(2f, 1.6f), -4000);
             itemViews[i] = SpriteLib.Shape(arena, null, Color.white, slots[i] + new Vector3(0, 0.1f), new Vector2(1.4f, 1.4f), -3000);
             itemViews[i].gameObject.AddComponent<Flipbook>();
+            SpriteLib.AddShadow(itemViews[i].transform, new Vector3(0, 0.08f), 0.55f).sortingOrder = -3100;
         }
 
         public void AddSlot()
@@ -173,12 +193,28 @@ namespace Dungeon
                 var fits = selected != null && selected.kind != CardKind.Trap && Accepts(selected.kind) && !Occupied(i, selected.kind);
                 cellViews[i].color = fits ? new Color(0.4f, 1f, 1f, 0.35f) : new Color(0.4f, 0.8f, 1f, 0.08f);
                 itemViews[i].enabled = treasures[i] != null;
+                itemViews[i].transform.GetChild(0).gameObject.SetActive(treasures[i] != null);
                 itemViews[i].GetComponent<Flipbook>().frames = treasures[i] != null ? SpriteLib.Clip("Chest", treasures[i].id) : null;
             }
             foreach (var t in traps) t.view.color = t.view.GetComponent<Flipbook>() ? Color.white : t.def.color;
         }
 
-        public static void Flash(PlacedTrap t) => t.view.color = Color.red;
+        // A sprung trap jumps and throws out its own effect: spikes, a gas cloud, flames, a rune ring or a falling net.
+        public static void Flash(PlacedTrap t)
+        {
+            t.view.gameObject.AddComponent<TrapFx>();
+            var at = t.view.transform.localPosition + new Vector3(0, 0.35f);
+            var parent = t.view.transform.parent;
+            switch (t.def.id)
+            {
+                case "gas": TrapFx.Burst(parent, at, new Color(0.45f, 0.9f, 0.3f, 0.7f), 7, 0.6f, 0.5f, 2.2f); break;
+                case "fire": TrapFx.Burst(parent, at, new Color(1f, 0.5f, 0.1f, 0.9f), 9, 0.3f, 2.2f, 0.6f); break;
+                case "terror": TrapFx.Burst(parent, at, new Color(0.6f, 0.2f, 0.8f, 0.8f), 1, 0.4f, 0f, 4f, true); break;
+                case "turn": TrapFx.Burst(parent, at, new Color(0.3f, 0.6f, 1f, 0.8f), 1, 0.4f, 0f, 4f, true); break;
+                case "net": TrapFx.Burst(parent, at + new Vector3(0, 2.2f), new Color(0.75f, 0.6f, 0.35f, 0.9f), 1, 1.4f, -6f, 0.2f, false, SpriteLib.Clip("Trap", "net")?[0]); break;
+                default: TrapFx.Burst(parent, at, new Color(1f, 1f, 1f, 0.9f), 5, 0.18f, 3.5f, 0.2f); break; // spikes: steel glints
+            }
+        }
     }
 
     public class PlacedTrap
@@ -186,6 +222,86 @@ namespace Dungeon
         public TrapDef def;
         public Vector3 pos;
         public SpriteRenderer view;
+    }
+
+    // The trap's own jump (squash and stretch, red flash), and the short-lived puffs it throws out.
+    public class TrapFx : MonoBehaviour
+    {
+        float t;
+        Vector3 baseScale;
+        SpriteRenderer sr;
+        Vector3 vel;
+        float grow, life = 0.45f;
+        bool puff, ring, skip;
+        Color color;
+
+        void Start()
+        {
+            sr = GetComponent<SpriteRenderer>();
+            baseScale = transform.localScale;
+            if (!puff)
+                foreach (var other in GetComponents<TrapFx>())
+                    if (other != this && !other.puff && !other.skip) { skip = true; Destroy(this); return; } // already jumping: let that jump finish from the true size
+        }
+
+        public static void Burst(Transform parent, Vector3 at, Color color, int count, float size, float rise, float grow, bool ring = false, Sprite sprite = null)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var off = count > 1 ? new Vector3(Random.Range(-0.5f, 0.5f), Random.Range(-0.15f, 0.25f)) : Vector3.zero;
+                var sr = SpriteLib.Shape(parent, sprite ? sprite : ring ? Ring : SpriteLib.Circle, color, at + off, Vector2.one * size, 2600);
+                var fx = sr.gameObject.AddComponent<TrapFx>();
+                fx.puff = true;
+                fx.ring = ring;
+                fx.color = color;
+                fx.grow = grow;
+                fx.life = sprite ? 0.6f : 0.7f + Random.value * 0.3f;
+                fx.vel = new Vector3(Random.Range(-0.4f, 0.4f) * (count > 1 ? 1 : 0), rise * Random.Range(0.7f, 1.2f));
+            }
+        }
+
+        static Sprite ringSprite;
+        static Sprite Ring => ringSprite ? ringSprite : ringSprite = MakeRing();
+
+        static Sprite MakeRing()
+        {
+            var tex = new Texture2D(32, 32, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+            for (var y = 0; y < 32; y++)
+                for (var x = 0; x < 32; x++)
+                {
+                    var d = Mathf.Sqrt((x - 15.5f) * (x - 15.5f) + (y - 15.5f) * (y - 15.5f));
+                    tex.SetPixel(x, y, d > 13f && d < 15.5f ? Color.white : Color.clear);
+                }
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, 32, 32), new Vector2(0.5f, 0.5f), 32);
+        }
+
+        void Update()
+        {
+            if (skip) return;
+            t += Time.deltaTime;
+            if (puff)
+            {
+                transform.localPosition += vel * Time.deltaTime;
+                if (vel.y < 0 && t > 0.3f) vel = Vector3.zero; // the net lands
+                transform.localScale += Vector3.one * grow * Time.deltaTime;
+                sr.color = new Color(color.r, color.g, color.b, color.a * (1f - t / life));
+                if (ring) transform.localScale = new Vector3(transform.localScale.x, transform.localScale.x * 0.45f, 1); // flat on the floor
+                if (t >= life) Destroy(gameObject);
+                return;
+            }
+            var k = t / 0.35f;
+            if (k >= 1f)
+            {
+                transform.localScale = baseScale;
+                sr.color = Color.white;
+                Destroy(this);
+                return;
+            }
+            var s = Mathf.Sin(k * Mathf.PI);
+            transform.localScale = new Vector3(baseScale.x * (1f - 0.15f * s), baseScale.y * (1f + 0.45f * s), 1);
+            sr.color = Color.Lerp(Color.white, new Color(1f, 0.35f, 0.3f), s);
+        }
     }
 
     // Loops a short strip; with timeScale 0 (pause) it freezes like everything else.

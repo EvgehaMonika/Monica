@@ -57,8 +57,11 @@ namespace Dungeon
         public readonly List<Prisoner> prisoners = new();
         // This level's records, shown at the auction.
         public readonly Dictionary<string, int> trapStats = new(), roomStats = new();
-        public int stolenThisLevel;
-        public const int PrisonMax = 3;
+        public int stolenThisLevel, totalKills, wrathPower;
+        public float monsterAura;                              // boss perk: extra damage for every monster
+        public static int PrisonMax => 3 + Meta.Level("prison");
+        bool bossPartyPending;
+        public readonly List<(string title, string desc, Action apply)> rewards = new(); // pick one after a level
         public readonly List<string> log = new();
 
         public readonly List<(AdvClass cls, int lvl, string name)> nextParty = new(); // shown on the blueprint ahead of time
@@ -116,7 +119,8 @@ namespace Dungeon
 
         void Start()
         {
-            money = 200; // the scene keeps an old serialized value of the field
+            money = Meta.StartMoney; // set here: the scene keeps an old serialized value of the field
+            lives = Meta.Run ? 2 : 3;
             BuildRooms();
             RollNextParty();
             foreach (var m in DB.Monsters)
@@ -167,6 +171,20 @@ namespace Dungeon
                 rooms[room].linkFrom = from;
                 rooms[room].buildCost = cost;
             }
+            // Room properties: fixed in the classic game, shuffled over the rooms in a run.
+            var effects = new[] { "damp", "crypt", "torture", "mine" };
+            int[] homes = { 10, 5, 6, 11 };
+            if (Meta.Run)
+            {
+                var candidates = new List<int> { 1, 2, 3, 4, 5, 6, 7, 8, 10, 11 };
+                for (var i = 0; i < homes.Length; i++)
+                {
+                    var k = Random.Range(0, candidates.Count);
+                    homes[i] = candidates[k];
+                    candidates.RemoveAt(k);
+                }
+            }
+            for (var i = 0; i < effects.Length; i++) rooms[homes[i]].effect = effects[i];
         }
 
         public void Notify() => Changed?.Invoke();
@@ -197,12 +215,13 @@ namespace Dungeon
             eventTimer -= dt;
             if (eventTimer <= 0) { eventTimer = Random.Range(70f, 110f); RandomEvent(); }
 
+            if (money >= 1000) Achieve("miser");
             popularity = Mathf.Max(0, popularity + (Interest > 1f ? (Interest - 1f) * 0.02f : -0.05f) * dt);
 
             foreach (var slot in incubator)
             {
                 if (slot.def == null) continue;
-                slot.t += dt;
+                slot.t += dt * (1f + 0.15f * Meta.Level("grow"));
                 if (slot.t < slot.def.grow || HandFull) continue;
                 hand.Add(MonsterCard(slot.def, slot.attr));
                 Log($"Инкубатор: вырос «{slot.def.name}» — карта в руке");
@@ -244,6 +263,12 @@ namespace Dungeon
                 heroPending = false;
                 nextParty.Add((DB.Heroes[(level / 3 - 1) % DB.Heroes.Count], lvl, null));
             }
+            if (bossPartyPending)
+            {
+                bossPartyPending = false;
+                nextParty.Add((DB.BossLeaders[(level / 5 - 1) % DB.BossLeaders.Count], lvl + 1, null));
+                size = Mathf.Max(size, 4);
+            }
             if (returning.Count > 0 && Random.value < 0.5f)
             {
                 var r = Random.Range(0, returning.Count);
@@ -278,7 +303,7 @@ namespace Dungeon
             foreach (var k in order) list.Add(counts[k] > 1 ? $"{k} ×{counts[k]}" : k);
             var lvlText = nextParty.Count > 0 ? nextParty[nextParty.Count - 1].lvl : 1;
             return $"{nextParty.Count} чел., ур. {lvlText}: " + string.Join(", ", list) +
-                   (weak.Count > 0 ? $"\n<color=#9cf>уязвимы к: {string.Join(", ", weak)}</color>" : "");
+                   (weak.Count > 0 ? $"\n<color=#2a4a90>уязвимы к: {string.Join(", ", weak)}</color>" : "");
         }
 
         void SpawnParty()
@@ -292,6 +317,7 @@ namespace Dungeon
                 var c = planned;
                 var roll = Random.value;
                 if (!c.hero && savedName == null) c = roll < RichChance ? DB.Rich : roll < RichChance + PrinceChance ? DB.Prince : c;
+                if (c == DB.Rich) Achieve("rich");
                 if (c.rabble) rabble++;
                 if (c.hero) p.hero = true;
                 var a = new GameObject("Adventurer").AddComponent<Adventurer>();
@@ -310,7 +336,7 @@ namespace Dungeon
                 {
                     var msg = string.Format(c.arrival, a.name);
                     Log($"<color=#ffd84a>{msg}</color>");
-                    ui.Toast(msg);
+                    ui.Speak(c.folders[0], a.name, Line(c));
                     Sfx.Chime();
                 }
             }
@@ -322,6 +348,23 @@ namespace Dungeon
                 : $"Пришёл отряд: {p.size} чел., уровень {p.level}" + (rabble > 0 ? $", из них оборванцев {rabble}" : "") + rumorsText);
             RollNextParty();
             Notify();
+        }
+
+        // What a newcomer says on the way in: shown with its portrait.
+        static string Line(AdvClass c) =>
+            c.cleanse ? "Свет очистит эти норы. Ни одна ловушка не устоит!"
+            : c.thief ? "Сундуки, сундучки... Ваши монстры меня даже не заметят."
+            : c == DB.Prince ? "Кажется, я свернул не туда... Эй, есть тут кто-нибудь?"
+            : c.rich ? "Я заплачу любому, кто проведёт меня к сокровищам!"
+            : c.hero ? "Менеджер подземелья! Твоё время вышло — я иду за тобой!"
+            : "Ну и местечко...";
+
+        public void Achieve(string id)
+        {
+            if (!Meta.Unlock(id)) return;
+            Log($"<color=#ffd84a>Достижение: «{Meta.AchievementName(id)}»!</color>");
+            ui.Toast($"Достижение открыто: «{Meta.AchievementName(id)}»");
+            Sfx.Fanfare();
         }
 
         void Summary(Party p, string end)
@@ -451,14 +494,31 @@ namespace Dungeon
             Summary(p, $"прорвался к менеджеру и украл {stolen} мон.");
             if (lives > 0) return;
             gameOver = true;
+            Meta.AddScore(Score, level);
             SaveSystem.Delete();
             Time.timeScale = 0;
             ui.ShowGameOver();
         }
 
+        public int Score => totalKills * 10 + (level - 1) * 100;
+
         public void OnAdventurerKilled(Adventurer a)
         {
             kills++;
+            totalKills++;
+            Meta.Souls += a.cls.hero ? 5 : 1;
+            Achieve("blood");
+            if (a.cls == DB.Prince) Achieve("prince");
+            if (a.cls.hero) Achieve("hero");
+            if (a.cls.cleanse || a.cls.thief) Achieve("boss_party");
+            if (a.room.effect == "mine") { money += 10; FloatText.Spawn(a, "+10 из жилы", new Color(1f, 0.85f, 0.3f), 0.8f); }
+            if (a.room.effect == "crypt")
+            {
+                var bones = new GameObject("Risen").AddComponent<Monster>();
+                bones.Setup(a.room, -1, DB.Monster("skel_w"), Attr.None, 0.6f, 0, 0, a.transform.localPosition);
+                bones.summoned = true;
+                Log($"<color=#b0ffb0>{a.name} восстал скелетом в «{a.room.name}»!</color>");
+            }
             loot.Add(a.gear);
             a.party.dead++;
             a.party.lootValue += a.gear.value;
@@ -501,7 +561,7 @@ namespace Dungeon
                 {
                     FloatText.Spawn(a, "ГНЕВ БОССА", new Color(1f, 0.2f, 0.2f), 0.9f);
                     a.Scare(40);
-                    a.TakeHit(20 + 5 * level, true);
+                    a.TakeHit((20 + 5 * level) * (1f + 0.5f * wrathPower), true);
                 }
             Sfx.Trap();
             ui.Shake(0.6f);
@@ -515,6 +575,8 @@ namespace Dungeon
         {
             if (prisoners.Count >= PrisonMax) return false;
             prisoners.Add(new Prisoner { name = a.name, gear = a.gear, level = a.level });
+            if (a.cls == DB.Prince) Achieve("prince");
+            if (prisoners.Count >= PrisonMax) Achieve("jailer");
             foreach (var t in a.carried)
                 if (!HandFull) hand.Add(new Card { kind = CardKind.Treasure, treasure = t });
             a.carried.Clear();
@@ -565,7 +627,11 @@ namespace Dungeon
             trapStats.TryGetValue(t.def.name, out var n);
             trapStats[t.def.name] = n + 1;
             Room.Flash(t);
-            if (Viewing == r) { Sfx.Trap(); ui.Shake(0.25f); }
+            var sprung = 0;
+            foreach (var n2 in trapStats.Values) sprung += n2;
+            if (sprung >= 20) Achieve("trapper");
+            if (Viewing == r) Sfx.TrapOf(t.def.id);
+            if (Viewing == r) ui.Shake(0.25f);
             StartCoroutine(Unflash(r));
         }
 
@@ -699,7 +765,7 @@ namespace Dungeon
                 var n = new List<int>(rooms[f].next) { r.index };
                 rooms[f].next = n.ToArray();
             }
-            if (!free) Log($"Пристроена новая комната «{r.name}»!");
+            if (!free) { Log($"Пристроена новая комната «{r.name}»!"); Achieve("builder"); }
             ui.RebuildTunnels();
             Notify();
         }
@@ -749,10 +815,44 @@ namespace Dungeon
             adventurers.Clear();
             parties.Clear();
             RollLots();
+            RollRewards();
             Time.timeScale = 0;
             Log($"Уровень {level} пройден! Зарплата от босса: {lastSalary}");
             Sfx.Fanfare();
             ui.ShowAuction();
+        }
+
+        // The boss offers one gift of three: money, cards, lives or a lasting boss power.
+        void RollRewards()
+        {
+            rewards.Clear();
+            var pool = new List<(string, string, Action)>
+            {
+                ("Казна босса", "+200 монет", () => money += 200),
+                ("Запас ловушек", "две карты «Огненная руна»", () => { for (var i = 0; i < 2; i++) if (!HandFull) hand.Add(new Card { kind = CardKind.Trap, trap = DB.Traps.Find(x => x.id == "fire") }); }),
+                ("Вторая жизнь", "+1 жизнь", () => lives++),
+                ("Ярость босса", "гнев босса бьёт на 50% сильнее (навсегда)", () => wrathPower++),
+                ("Аура страха", "все монстры наносят +10% урона (навсегда)", () => monsterAura += 0.1f),
+                ("Лишний заряд", "+2 заряда гнева на следующий уровень", () => wrath += 2),
+                ("Редкие ресурсы", "по одному каждого ресурса", () => { resources[Attr.Fire]++; resources[Attr.Stone]++; resources[Attr.Troll]++; }),
+                ("Слава", "+10 популярности: больше гостей и добычи", () => popularity += 10),
+            };
+            for (var i = 0; i < 3; i++)
+            {
+                var k = Random.Range(0, pool.Count);
+                rewards.Add(pool[k]);
+                pool.RemoveAt(k);
+            }
+        }
+
+        public void TakeReward(int i)
+        {
+            if (i < 0 || i >= rewards.Count) return;
+            rewards[i].apply();
+            Log($"Дар босса: «{rewards[i].title}»");
+            Sfx.Chime();
+            rewards.Clear();
+            Notify();
         }
 
         void RollLots()
@@ -791,7 +891,11 @@ namespace Dungeon
             stolenThisLevel = 0;
             inAuction = false;
             spawnTimer = 25f;
-            if (level % 3 == 0) { heroPending = true; RollNextParty(); }
+            if (level % 3 == 0) heroPending = true;
+            if (level % 5 == 0) bossPartyPending = true;
+            if (heroPending || bossPartyPending) RollNextParty();
+            if (level >= 5) Achieve("level5");
+            if (level >= 10) Achieve("level10");
             ApplyTimeScale();
             Log($"Уровень {level}: нужно {Goal} жертв");
             SaveSystem.Save(this);
