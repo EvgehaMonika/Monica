@@ -109,7 +109,7 @@ namespace Dungeon
         public void Init(DungeonGame game)
         {
             g = game;
-            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            font = PixelText.Font;
             cam = Camera.main;
             cam.orthographic = true;
             cam.clearFlags = CameraClearFlags.SolidColor;
@@ -167,10 +167,10 @@ namespace Dungeon
 
         Text Label(Transform parent, string s, int size, Color color, TextAnchor anchor, Vector2 min, Vector2 max)
         {
-            var t = Box(parent, "Text", min, max).gameObject.AddComponent<Text>();
+            var t = Box(parent, "Text", min, max).gameObject.AddComponent<PixelText>();
             t.font = font;
             t.text = s;
-            t.fontSize = size;
+            t.fontSize = PixelText.Px(size);
             t.color = color;
             t.alignment = anchor;
             t.raycastTarget = false;
@@ -387,7 +387,7 @@ namespace Dungeon
             // Ground levels: a dashed line between floors and the floor number on the left.
             var faint = new Color(Ink.r, Ink.g, Ink.b, 0.22f);
             Panel(blueprint, "Surface", new Color(Ink.r, Ink.g, Ink.b, 0.6f), new Vector2(0.01f, 0.935f), new Vector2(0.99f, 0.938f)).raycastTarget = false;
-            fameText = Label(blueprint, "", 15, Ink, TextAnchor.MiddleLeft, new Vector2(0.014f, 0.94f), new Vector2(0.31f, 1f));
+            fameText = Label(blueprint, "", 12, Ink, TextAnchor.MiddleLeft, new Vector2(0.014f, 0.94f), new Vector2(0.31f, 1f));
             float[] floors = { 0.86f, 0.68f, 0.49f, 0.30f, 0.11f };
             string[] numerals = { "I", "II", "III", "IV", "V" };
             for (var i = 0; i < floors.Length; i++)
@@ -410,7 +410,7 @@ namespace Dungeon
             RebuildTunnels();
 
             Label(blueprint, "~ КАРТА ПОДЗЕМЕЛЬЯ ~", 30, Ink, TextAnchor.MiddleCenter, new Vector2(0.3f, 0.94f), new Vector2(0.7f, 1f)).fontStyle = FontStyle.BoldAndItalic;
-            Label(blueprint, "<color=#c0281e>●</color> авантюристы   <color=#b07a00>●</color> бегут   <color=#2a7a2a>●</color> монстры   ·   нажмите на комнату, чтобы войти", 15,
+            Label(blueprint, "<color=#c0281e>●</color> авантюристы   <color=#b07a00>●</color> бегут   <color=#2a7a2a>●</color> монстры   ·   нажмите на комнату, чтобы войти", 12,
                 Ink, TextAnchor.MiddleRight, new Vector2(0.7f, 0.94f), new Vector2(0.988f, 1f));
             var rose = Box(blueprint, "Compass", new Vector2(0.925f, 0.02f), new Vector2(0.925f, 0.02f)).gameObject.AddComponent<RawImage>();
             rose.texture = CompassTexture();
@@ -518,6 +518,7 @@ namespace Dungeon
             hl.childAlignment = TextAnchor.MiddleLeft;
 
             var logBg = Framed(canvas, "Log", StoneDeep, new Vector2(0.72f, 0), new Vector2(1, 0.14f));
+            logBg.gameObject.AddComponent<RectMask2D>().padding = new Vector4(0, 12, 0, 12); // older lines scroll away under the frame
             logText = Label(logBg.transform, "", 14, Parchment, TextAnchor.LowerLeft, new Vector2(0.05f, 0.1f), new Vector2(0.96f, 0.92f));
 
             // While paused only the incubator works: this veil swallows every click below the top bar.
@@ -989,7 +990,7 @@ namespace Dungeon
         {
             var size = blueprint.rect.size;
             nextPartyText.text = $"<color=#8a1a10><b>СЛЕДУЮЩИЙ ОТРЯД</b></color> · через {Mathf.Max(0, g.spawnTimer):0} с\n{g.NextPartyText()}";
-            fameText.text = $"Слава: <b>{g.Fame}</b> — идут {g.Visitors}\n<size=13>отряды по {g.PartySizeMin}–{g.PartySizeMax} чел., ур. {g.PartyLevel}, примерно раз в {g.SpawnInterval:0} с</size>";
+            fameText.text = $"Слава: <b>{g.Fame}</b> — идут {g.Visitors}\n<size=12>отряды по {g.PartySizeMin}–{g.PartySizeMax} чел., ур. {g.PartyLevel}, примерно раз в {g.SpawnInterval:0} с</size>";
             foreach (var (r, outline, label, group) in roomWidgets)
             {
                 group.alpha = r.locked ? 0.45f : 1f;
@@ -1243,8 +1244,8 @@ namespace Dungeon
                 var idx = i;
                 var card = g.hand[i];
                 var sel = idx == g.selected;
-                var b = Btn(handRow, "", sel ? Color.Lerp(card.Color, Color.white, 0.35f) : card.Color, () => g.Select(idx), Vector2.zero, Vector2.one, 13);
-                b.GetComponentInChildren<Text>().text = $"<b>{card.Title}</b>\n{card.Details}";
+                var b = Btn(handRow, "", sel ? Color.Lerp(card.Color, Color.white, 0.35f) : card.Color, () => g.Select(idx), Vector2.zero, Vector2.one, 12);
+                b.GetComponentInChildren<Text>().text = $"<size=20>{card.Title}</size>\n{card.Details}"; // the full card is also in the hover tooltip
                 b.gameObject.AddComponent<LayoutElement>().preferredWidth = 106;
                 cardTips[b.gameObject] = card;
                 var drag = b.gameObject.AddComponent<UnityEngine.EventSystems.EventTrigger>();

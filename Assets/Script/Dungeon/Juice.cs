@@ -14,15 +14,15 @@ namespace Dungeon
         public static void Spawn(Fighter f, string text, Color color, float extraY = 0f)
         {
             if (!f || !f.transform.parent) return;
-            if (!font) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (!font) font = PixelText.Font;
             var go = new GameObject("FloatText");
             go.transform.SetParent(f.transform.parent, false);
             go.transform.localPosition = f.Pos + new Vector3(UnityEngine.Random.Range(-0.25f, 0.25f), 2.4f + extraY);
             var tm = go.AddComponent<TextMesh>();
             tm.font = font;
             tm.text = text;
-            tm.fontSize = 48;
-            tm.characterSize = 0.07f;
+            tm.fontSize = 20;
+            tm.characterSize = 0.17f;
             tm.anchor = TextAnchor.MiddleCenter;
             tm.fontStyle = FontStyle.Bold;
             tm.color = color;
