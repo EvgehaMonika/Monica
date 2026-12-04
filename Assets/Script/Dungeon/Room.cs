@@ -45,11 +45,11 @@ namespace Dungeon
         // Cells a room can have; it starts with the first few and buys the rest (Expand).
         static readonly Vector3[] MonsterCells =
         {
-            new(1.5f, -1.6f), new(4.2f, -1.6f), new(6.9f, -1.6f),
-            new(1.5f, -3.9f), new(4.2f, -3.9f), new(6.9f, -3.9f),
-            new(-1.2f, -1.6f), new(-1.2f, -3.9f), new(-3.9f, -2.75f),
+            new(1.5f, -2.2f), new(4.2f, -2.2f), new(6.9f, -2.2f),
+            new(1.5f, -4.2f), new(4.2f, -4.2f), new(6.9f, -4.2f),
+            new(-1.2f, -2.2f), new(-1.2f, -4.2f), new(-3.9f, -3.2f),
         };
-        static readonly Vector3[] TreasureCells = { new(-4.5f, -3f), new(0f, -3f), new(4.5f, -3f), new(-2.25f, -1.6f), new(2.25f, -1.6f) };
+        static readonly Vector3[] TreasureCells = { new(-4.5f, -3.6f), new(0f, -3.6f), new(4.5f, -3.6f), new(-2.25f, -2.2f), new(2.25f, -2.2f) };
 
         Vector3[] Cells => type switch
         {

@@ -59,7 +59,7 @@ namespace Dungeon
         Camera cam;
         RectTransform canvas, blueprint, roomView, handRow, modal, modalContent, markerLayer;
         RawImage grid;
-        Text stats, logText, roomInfo, pauseLabel, pausedBanner, modalTitle, fameText, nextPartyText, toastText, expandLabel;
+        Text stats, logText, roomInfo, pauseLabel, pausedBanner, modalTitle, nextPartyText, toastText, expandLabel;
         Button modalClose, expandBtn, wrathBtn, traderBtn, speedBtn;
         GameObject pauseOverlay;
         Text wrathLabel;
@@ -387,16 +387,15 @@ namespace Dungeon
             // Ground levels: a dashed line between floors and the floor number on the left.
             var faint = new Color(Ink.r, Ink.g, Ink.b, 0.22f);
             Panel(blueprint, "Surface", new Color(Ink.r, Ink.g, Ink.b, 0.6f), new Vector2(0.01f, 0.935f), new Vector2(0.99f, 0.938f)).raycastTarget = false;
-            fameText = Label(blueprint, "", 12, Ink, TextAnchor.MiddleLeft, new Vector2(0.014f, 0.94f), new Vector2(0.31f, 1f));
             float[] floors = { 0.86f, 0.68f, 0.49f, 0.30f, 0.11f };
             string[] numerals = { "I", "II", "III", "IV", "V" };
             for (var i = 0; i < floors.Length; i++)
             {
-                Label(blueprint, $"ЯРУС\n{numerals[i]}", 15, new Color(Ink.r, Ink.g, Ink.b, 0.7f), TextAnchor.MiddleCenter,
-                    new Vector2(0.004f, floors[i] - 0.05f), new Vector2(0.06f, floors[i] + 0.05f));
+                Label(blueprint, $"ЯРУС\n{numerals[i]}", 20, Ink, TextAnchor.MiddleCenter,
+                    new Vector2(0.022f, floors[i] - 0.05f), new Vector2(0.078f, floors[i] + 0.05f)); // clear of the burnt rim
                 if (i == 0) continue;
                 var y = (floors[i - 1] + floors[i]) / 2f;
-                for (var x = 0.065f; x < 0.995f; x += 0.02f)
+                for (var x = 0.08f; x < 0.975f; x += 0.02f)
                     Panel(blueprint, "Dash", faint, new Vector2(x, y), new Vector2(x + 0.01f, y + 0.002f)).raycastTarget = false;
             }
 
@@ -410,8 +409,8 @@ namespace Dungeon
             RebuildTunnels();
 
             Label(blueprint, "~ КАРТА ПОДЗЕМЕЛЬЯ ~", 30, Ink, TextAnchor.MiddleCenter, new Vector2(0.3f, 0.94f), new Vector2(0.7f, 1f)).fontStyle = FontStyle.BoldAndItalic;
-            Label(blueprint, "<color=#c0281e>●</color> авантюристы   <color=#b07a00>●</color> бегут   <color=#2a7a2a>●</color> монстры   ·   нажмите на комнату, чтобы войти", 12,
-                Ink, TextAnchor.MiddleRight, new Vector2(0.7f, 0.94f), new Vector2(0.988f, 1f));
+            Label(blueprint, "<color=#c0281e>●</color> авантюристы  <color=#b07a00>●</color> бегут  <color=#2a7a2a>●</color> монстры", 20,
+                Ink, TextAnchor.MiddleRight, new Vector2(0.7f, 0.94f), new Vector2(0.975f, 1f));
             var rose = Box(blueprint, "Compass", new Vector2(0.925f, 0.02f), new Vector2(0.925f, 0.02f)).gameObject.AddComponent<RawImage>();
             rose.texture = CompassTexture();
             rose.raycastTarget = false;
@@ -438,7 +437,7 @@ namespace Dungeon
 
             // Who comes next: lets the player prepare the right monsters and traps.
             // A scrap of paper pinned to the map: the scouts' note on who comes next.
-            var next = Panel(blueprint, "NextParty", new Color(0.97f, 0.92f, 0.78f), new Vector2(0.065f, 0.03f), new Vector2(0.29f, 0.2f));
+            var next = Panel(blueprint, "NextParty", new Color(0.97f, 0.92f, 0.78f), new Vector2(0.03f, 0.03f), new Vector2(0.29f, 0.225f));
             next.raycastTarget = false;
             var nOut = next.gameObject.AddComponent<Outline>();
             nOut.effectColor = Ink;
@@ -481,7 +480,7 @@ namespace Dungeon
                 new Color(1, 1, 1, 0.9f), TextAnchor.UpperRight, new Vector2(0.4f, 0.9f), new Vector2(0.995f, 0.995f)).gameObject.AddComponent<Shadow>();
 
             // A small copy of the map: rooms in battle blink, a click jumps there.
-            var mm = Panel(roomView, "Minimap", Color.white, new Vector2(0.835f, 0.5f), new Vector2(0.995f, 0.88f));
+            var mm = Panel(roomView, "Minimap", Color.white, new Vector2(0.855f, 0.6f), new Vector2(0.995f, 0.88f));
             mm.sprite = null;
             var paper = Box(mm.transform, "Paper", Vector2.zero, Vector2.one).gameObject.AddComponent<RawImage>();
             paper.texture = ParchmentTexture();
@@ -989,8 +988,8 @@ namespace Dungeon
         void UpdateBlueprint()
         {
             var size = blueprint.rect.size;
-            nextPartyText.text = $"<color=#8a1a10><b>СЛЕДУЮЩИЙ ОТРЯД</b></color> · через {Mathf.Max(0, g.spawnTimer):0} с\n{g.NextPartyText()}";
-            fameText.text = $"Слава: <b>{g.Fame}</b> — идут {g.Visitors}\n<size=12>отряды по {g.PartySizeMin}–{g.PartySizeMax} чел., ур. {g.PartyLevel}, примерно раз в {g.SpawnInterval:0} с</size>";
+            nextPartyText.text = $"<color=#8a1a10><b>СЛЕДУЮЩИЙ ОТРЯД</b></color> · через {Mathf.Max(0, g.spawnTimer):0} с\n{g.NextPartyText()}\n" +
+                                 $"<color=#8a1a10><b>СЛАВА:</b></color> {g.Fame}, идут {g.Visitors}\nпо {g.PartySizeMin}–{g.PartySizeMax} чел., ур. {g.PartyLevel}, раз в {g.SpawnInterval:0} с";
             foreach (var (r, outline, label, group) in roomWidgets)
             {
                 group.alpha = r.locked ? 0.45f : 1f;
