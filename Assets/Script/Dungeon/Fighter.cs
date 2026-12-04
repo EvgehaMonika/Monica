@@ -19,6 +19,15 @@ namespace Dungeon
         protected Anim anim;
         protected SpriteRenderer body;
         float nextAttack, headY;
+        protected Color tint = Color.white;
+        public float stunUntil;
+        public bool Stunned => Time.time < stunUntil;
+
+        public void Stun(float seconds)
+        {
+            stunUntil = Time.time + seconds;
+            FloatText.Spawn(this, "окаменел!", new Color(0.75f, 0.75f, 0.8f), 0.5f);
+        }
         readonly List<(Transform fill, Func<float> value)> bars = new();
 
         void OnEnable() => All.Add(this);
@@ -32,7 +41,7 @@ namespace Dungeon
             b.transform.SetParent(transform, false);
             b.transform.localScale = Vector3.one * scale;
             body = b.AddComponent<SpriteRenderer>();
-            body.color = tint;
+            body.color = this.tint = tint;
             anim = b.AddComponent<Anim>();
             anim.Init(folder, ranged, cooldown);
             headY = SpriteLib.FrameUnits * scale * 0.62f;
@@ -51,6 +60,7 @@ namespace Dungeon
         protected virtual void LateUpdate()
         {
             body.sortingOrder = 1000 - Mathf.RoundToInt(Pos.y * 50);
+            body.color = Stunned ? new Color(0.5f, 0.5f, 0.55f) : tint;
             foreach (var (fill, value) in bars)
             {
                 var v = Mathf.Clamp01(value());

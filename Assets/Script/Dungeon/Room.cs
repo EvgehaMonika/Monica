@@ -13,6 +13,9 @@ namespace Dungeon
         public RoomType type;
         public Vector2 pos;        // centre on the blueprint, 0..1
         public int[] next;         // rooms one level deeper
+        public bool locked;        // not built yet: shown dim on the blueprint, adventurers can't reach it
+        public int[] linkFrom;     // rooms that get a corridor to this one once it is built
+        public int buildCost;
         public Transform arena;
         public Vector3[] slots;    // cells where cards can be placed
         public Monster[] monsters;
@@ -124,7 +127,11 @@ namespace Dungeon
 
         public void AddTrap(TrapDef def, Vector3 local)
         {
-            var view = SpriteLib.Shape(arena, SpriteLib.Triangle, def.color, local + new Vector3(0, 0.3f), new Vector2(0.7f, 0.55f), -3500);
+            var frames = SpriteLib.Clip("Trap", def.id);
+            var view = frames != null
+                ? SpriteLib.Shape(arena, frames[0], Color.white, local + new Vector3(0, -0.35f), new Vector2(1.4f, 1.4f), -3500)
+                : SpriteLib.Shape(arena, SpriteLib.Triangle, def.color, local + new Vector3(0, 0.3f), new Vector2(0.7f, 0.55f), -3500);
+            if (frames != null) view.gameObject.AddComponent<Flipbook>().frames = frames;
             traps.Add(new PlacedTrap { def = def, pos = local, view = view });
         }
 
@@ -168,7 +175,7 @@ namespace Dungeon
                 itemViews[i].enabled = treasures[i] != null;
                 itemViews[i].GetComponent<Flipbook>().frames = treasures[i] != null ? SpriteLib.Clip("Chest", treasures[i].id) : null;
             }
-            foreach (var t in traps) t.view.color = t.def.color;
+            foreach (var t in traps) t.view.color = t.view.GetComponent<Flipbook>() ? Color.white : t.def.color;
         }
 
         public static void Flash(PlacedTrap t) => t.view.color = Color.red;

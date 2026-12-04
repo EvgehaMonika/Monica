@@ -6,7 +6,7 @@ namespace Dungeon
     public class Party
     {
         public readonly List<Adventurer> members = new();
-        public int level, tactics, size, dead, fled, trapHits, lootValue;
+        public int level, tactics, size, dead, fled, trapHits, lootValue, captured;
         public bool hero;
         public Dictionary<int, RoomSeen> known;    // rumors heard before entering
 
@@ -49,7 +49,7 @@ namespace Dungeon
         [System.NonSerialized] public AdvClass cls;
         [System.NonSerialized] public Party party;
         public int level;
-        public float mana, maxMana, courage, maxCourage, baseSpeed, slowUntil;
+        public float mana, maxMana, courage, maxCourage, baseSpeed, slowUntil, burnUntil, nextBurn;
         public bool fleeing, gone, atExit, inTransit, prepared;
         public int transitFrom, transitTo;
         public float transitT, transitDur;
@@ -138,6 +138,13 @@ namespace Dungeon
             if (Dead || inTransit) return;
             if (maxMana > 0) mana = Mathf.Min(maxMana, mana + (cls.role == Role.Healer ? 4f : 3f) * Time.deltaTime);
             speed = Slowed ? baseSpeed * 0.5f : baseSpeed;
+            if (Time.time < burnUntil && Time.time >= nextBurn)
+            {
+                nextBurn = Time.time + 1f;
+                TakeHit(5f, true);
+                if (Dead) return;
+            }
+            if (Stunned) { anim.Idle(); return; }
             CheckCells();
             if (!fleeing && courage <= 15)
             {
@@ -183,6 +190,13 @@ namespace Dungeon
                 Scare(8 + trap.fear);
                 if (trap.damage > 0) TakeHit(trap.damage * (1f + 0.1f * (DungeonGame.I.level - 1)), true);
                 if (Dead) return;
+                if (trap.burn > 0) { burnUntil = Time.time + trap.burn; nextBurn = Time.time + 1f; }
+                if (trap.capture && !cls.hero && (cls.rabble || hp < maxHp * 0.6f) && DungeonGame.I.Capture(this)) return;
+                if (trap.turn && !cls.hero && !fleeing)
+                {
+                    passedTraps.Clear();
+                    DungeonGame.I.StartFleeing(this);
+                }
             }
             for (var i = 0; i < room.slots.Length; i++)
             {

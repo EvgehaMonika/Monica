@@ -8,11 +8,13 @@ namespace Dungeon
         [System.NonSerialized] public MonsterDef def;
         public Attr attr;
         public int slot, mlevel, xp;
+        public bool summoned;                  // a slime half or an illusion: no cell, gone after the fight
         Vector3 home;
+        float abilityAt, expireAt;
 
         public override bool IsMonster => true;
 
-        public void Setup(Room r, int cell, MonsterDef d, Attr a, float hpFrac, int lvl = 0, int exp = 0)
+        public void Setup(Room r, int cell, MonsterDef d, Attr a, float hpFrac, int lvl = 0, int exp = 0, Vector3? at = null, float scaleMul = 1f)
         {
             mlevel = lvl;
             xp = exp;
@@ -30,7 +32,7 @@ namespace Dungeon
             cooldown = d.cooldown;
             ranged = d.ranged;
             transform.SetParent(r.arena, false);
-            home = r.slots[cell];
+            home = at ?? r.slots[cell];
             transform.localPosition = home;
             var tint = a switch
             {
@@ -39,14 +41,17 @@ namespace Dungeon
                 Attr.Troll => new Color(0.75f, 1f, 0.75f),
                 _ => Color.white,
             };
-            Build(d.folder, d.scale, tint);
+            Build(d.folder, d.scale * scaleMul, tint);
             body.flipX = true; // face the door the adventurers come through
         }
 
         void Update()
         {
             if (Dead) return;
+            if (expireAt > 0 && Time.time > expireAt) { Destroy(gameObject); return; }
             var target = Nearest<Adventurer>();
+            if (!target && summoned) { Destroy(gameObject); return; } // halves and illusions only live for the fight
+            if (target) UseAbility(target);
             if (!target)
             {
                 Step(home, speed);
@@ -78,6 +83,36 @@ namespace Dungeon
                 if (f is Adventurer a && a.room == room && !a.Dead && Dist(a) <= range) a.TakeHit(damage * Bonus(a));
         }
 
+        Monster Summon(Vector3 at, float hpShare, float scaleMul)
+        {
+            var m = new GameObject("Summoned").AddComponent<Monster>();
+            m.Setup(room, -1, def, attr, 1f, mlevel, 0, at, scaleMul);
+            m.summoned = true;
+            m.maxHp *= hpShare;
+            m.hp = m.maxHp;
+            m.damage *= 0.6f;
+            return m;
+        }
+
+        void UseAbility(Adventurer target)
+        {
+            if (summoned || Time.time < abilityAt) return;
+            switch (def.ability)
+            {
+                case "petrify" when Dist(target) < 5f && !target.cls.hero:
+                    abilityAt = Time.time + 7f;
+                    target.Stun(2.5f);
+                    break;
+                case "clone":
+                    abilityAt = float.MaxValue; // once per placement
+                    var c = Summon(Room.Clamp(Pos + new Vector3(-1f, 0.6f)), 0.4f, 1f);
+                    c.expireAt = Time.time + 12f;
+                    c.tint = new Color(1f, 0.7f, 1f, 0.6f);
+                    FloatText.Spawn(this, "иллюзия!", new Color(1f, 0.5f, 0.9f), 0.5f);
+                    break;
+            }
+        }
+
         // Combos: an attribute against the class weak to it, ranged shots against the slowed (gas).
         float Bonus(Adventurer a)
         {
@@ -104,7 +139,14 @@ namespace Dungeon
 
         protected override void OnDeath()
         {
+            if (summoned) return;
             if (room.monsters[slot] == this) room.monsters[slot] = null;
+            if (def.ability == "split")
+            {
+                Summon(Room.Clamp(Pos + new Vector3(-0.6f, 0.3f)), 0.35f, 0.65f);
+                Summon(Room.Clamp(Pos + new Vector3(0.6f, -0.3f)), 0.35f, 0.65f);
+                FloatText.Spawn(this, "делится!", new Color(0.5f, 1f, 0.5f), 0.5f);
+            }
             DungeonGame.I.OnMonsterKilled(this);
         }
     }

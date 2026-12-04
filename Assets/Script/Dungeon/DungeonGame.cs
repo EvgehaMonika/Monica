@@ -15,6 +15,13 @@ namespace Dungeon
         public float Progress => def == null ? 0 : Mathf.Clamp01(t / def.grow);
     }
 
+    public class Prisoner
+    {
+        public string name;
+        public Loot gear;
+        public int level;
+    }
+
     public class Lot
     {
         public string title;
@@ -30,9 +37,10 @@ namespace Dungeon
         public static DungeonGame I;
         public const int HandMax = 12;
 
-        public int money = 150, kills, level = 1, lives = 3, lastSalary;
+        public int money = 200, kills, level = 1, lives = 3, lastSalary, wrath = 1;
         public float popularity = 5f, spawnTimer = 30f;
-        public bool paused, inAuction, gameOver, inMenu;
+        public bool paused, inAuction, gameOver, inMenu, tutorialHold;
+        float saveTimer = 60f;
         public int selected = -1;
         public Attr incubAttr;
 
@@ -46,6 +54,11 @@ namespace Dungeon
         public readonly List<Adventurer> adventurers = new();
         public readonly IncubatorSlot[] incubator = { new(), new(), new() };
         public readonly List<Lot> lots = new();
+        public readonly List<Prisoner> prisoners = new();
+        // This level's records, shown at the auction.
+        public readonly Dictionary<string, int> trapStats = new(), roomStats = new();
+        public int stolenThisLevel;
+        public const int PrisonMax = 3;
         public readonly List<string> log = new();
 
         public readonly List<(AdvClass cls, int lvl, string name)> nextParty = new(); // shown on the blueprint ahead of time
@@ -103,6 +116,7 @@ namespace Dungeon
 
         void Start()
         {
+            money = 200; // the scene keeps an old serialized value of the field
             BuildRooms();
             RollNextParty();
             foreach (var m in DB.Monsters)
@@ -110,6 +124,8 @@ namespace Dungeon
             hand.Add(MonsterCard(DB.Monster("slime")));
             hand.Add(MonsterCard(DB.Monster("slime")));
             hand.Add(MonsterCard(DB.Monster("skel_w")));
+            hand.Add(MonsterCard(DB.Monster("skel_a")));
+            hand.Add(new Card { kind = CardKind.Trap, trap = DB.Traps[0] });
             hand.Add(new Card { kind = CardKind.Trap, trap = DB.Traps[0] });
             hand.Add(new Card { kind = CardKind.Treasure, treasure = DB.Treasures[0] });
             ui = gameObject.AddComponent<DungeonUI>();
@@ -133,13 +149,23 @@ namespace Dungeon
                 ("Логово", RoomType.Monster, new Vector2(0.58f, 0.30f), new[] { 8 }),
                 ("Тронный зал", RoomType.Monster, new Vector2(0.38f, 0.11f), new[] { 9 }),
                 ("Кабинет менеджера", RoomType.Boss, new Vector2(0.78f, 0.11f), new int[0]),
+                ("Глубокая пещера", RoomType.Monster, new Vector2(0.50f, 0.49f), new[] { 7 }),
+                ("Старая шахта", RoomType.Monster, new Vector2(0.86f, 0.30f), new[] { 8 }),
             };
+            // The last two are built later by the manager: (room, rooms leading into it, price).
+            var extra = new (int room, int[] from, int cost)[] { (10, new[] { 2 }, 300), (11, new[] { 5 }, 450) };
             for (var i = 0; i < defs.Length; i++)
             {
                 var r = new Room { index = i, name = defs[i].name, type = defs[i].type, pos = defs[i].pos, next = defs[i].next };
                 r.Build(i % 4 + 1);
                 r.RefreshViews();
                 rooms.Add(r);
+            }
+            foreach (var (room, from, cost) in extra)
+            {
+                rooms[room].locked = true;
+                rooms[room].linkFrom = from;
+                rooms[room].buildCost = cost;
             }
         }
 
@@ -159,7 +185,9 @@ namespace Dungeon
             var dt = Time.deltaTime;
             if (dt <= 0) return;
 
-            spawnTimer -= dt;
+            if (!tutorialHold) spawnTimer -= dt;
+            saveTimer -= dt;
+            if (saveTimer <= 0) { saveTimer = 60f; SaveSystem.Save(this); }
             if (spawnTimer <= 0)
             {
                 spawnTimer = SpawnInterval;
@@ -206,7 +234,7 @@ namespace Dungeon
         }
 
         // Who comes next is decided one party ahead, so the player can prepare; the rich and the prince stay a surprise.
-        void RollNextParty()
+        public void RollNextParty()
         {
             nextParty.Clear();
             var lvl = PartyLevel;
@@ -301,6 +329,7 @@ namespace Dungeon
             var s = $"Итог отряда из {p.size}: погибло {p.dead}, сбежало {p.fled}" +
                     (p.lootValue > 0 ? $", добыча на {p.lootValue} мон." : "") +
                     (p.trapHits > 0 ? $", ловушки сработали {p.trapHits} раз" : "") +
+                    (p.captured > 0 ? $", в темнице {p.captured}" : "") +
                     (end != null ? $" — {end}" : "");
             Log($"<color=#9cf>{s}</color>");
             ui.Toast(s);
@@ -416,11 +445,13 @@ namespace Dungeon
             parties.Remove(p);
             var stolen = money / 4;
             money -= stolen;
+            stolenThisLevel += stolen;
             Log($"<color=#ff6060>Отряд ворвался в кабинет менеджера и украл {stolen} мон.! Осталось жизней: {lives}</color>");
             foreach (var a in adv) Escape(a, "добрался до менеджера");
             Summary(p, $"прорвался к менеджеру и украл {stolen} мон.");
             if (lives > 0) return;
             gameOver = true;
+            SaveSystem.Delete();
             Time.timeScale = 0;
             ui.ShowGameOver();
         }
@@ -431,6 +462,9 @@ namespace Dungeon
             loot.Add(a.gear);
             a.party.dead++;
             a.party.lootValue += a.gear.value;
+            roomStats.TryGetValue(a.room.name, out var rk);
+            roomStats[a.room.name] = rk + 1;
+            ui.FlashRoom(a.room);
             if (Viewing == a.room) Sfx.Death();
             foreach (var m in a.room.monsters)
                 if (m && !m.Dead) m.GainXp();
@@ -457,6 +491,67 @@ namespace Dungeon
             Notify();
         }
 
+        // Once a level the boss strikes a room himself: damage and terror for every adventurer in it.
+        public void BossWrath(Room r)
+        {
+            if (wrath <= 0 || !r.HasAdventurers()) return;
+            wrath--;
+            foreach (var a in adventurers.ToArray())
+                if (a && !a.Dead && !a.inTransit && a.room == r)
+                {
+                    FloatText.Spawn(a, "ГНЕВ БОССА", new Color(1f, 0.2f, 0.2f), 0.9f);
+                    a.Scare(40);
+                    a.TakeHit(20 + 5 * level, true);
+                }
+            Sfx.Trap();
+            ui.Shake(0.6f);
+            Log($"<color=#ff5050>Босс обрушил гнев на «{r.name}»!</color>");
+            Notify();
+        }
+
+        // ---------- prison ----------
+
+        public bool Capture(Adventurer a)
+        {
+            if (prisoners.Count >= PrisonMax) return false;
+            prisoners.Add(new Prisoner { name = a.name, gear = a.gear, level = a.level });
+            foreach (var t in a.carried)
+                if (!HandFull) hand.Add(new Card { kind = CardKind.Treasure, treasure = t });
+            a.carried.Clear();
+            a.party.captured++;
+            a.gone = true;
+            Log($"<color=#e0b070>{a.name} пойман сетью и брошен в темницу!</color>");
+            Destroy(a.gameObject);
+            Notify();
+            return true;
+        }
+
+        public int Ransom(Prisoner p) => p.gear.value * 2 + 15 * p.level;
+
+        public void ReleaseForRansom(Prisoner p)
+        {
+            money += Ransom(p);
+            popularity += 1; // he tells the town about the dungeon
+            prisoners.Remove(p);
+            Sfx.Coin();
+            Log($"За {p.name} заплатили выкуп: +{Ransom(p)} мон.");
+            Notify();
+        }
+
+        public void SacrificePrisoner(Prisoner p)
+        {
+            prisoners.Remove(p);
+            kills++;
+            loot.Add(p.gear);
+            foreach (var r in rooms)
+                foreach (var m in r.monsters)
+                    if (m && !m.Dead) m.GainXp();
+            Sfx.Death();
+            Log($"{p.name} принесён в жертву боссу из темницы ({kills}/{Goal}); монстры набрались опыта");
+            if (kills >= Goal) LevelComplete();
+            Notify();
+        }
+
         public void OnMonsterKilled(Monster m)
         {
             foreach (var o in adventurers)
@@ -467,6 +562,8 @@ namespace Dungeon
 
         public void TrapFlash(Room r, PlacedTrap t)
         {
+            trapStats.TryGetValue(t.def.name, out var n);
+            trapStats[t.def.name] = n + 1;
             Room.Flash(t);
             if (Viewing == r) { Sfx.Trap(); ui.Shake(0.25f); }
             StartCoroutine(Unflash(r));
@@ -589,6 +686,23 @@ namespace Dungeon
             Notify();
         }
 
+        // A new monster room dug next to the existing ones: another corridor the adventurers may take.
+        public void BuildRoom(Room r, bool free = false)
+        {
+            if (!r.locked) return;
+            if (!free && money < r.buildCost) { Log($"На «{r.name}» нужно {r.buildCost} мон."); return; }
+            if (!free) money -= r.buildCost;
+            r.locked = false;
+            foreach (var f in r.linkFrom)
+            {
+                var n = new List<int>(rooms[f].next) { r.index };
+                rooms[f].next = n.ToArray();
+            }
+            if (!free) Log($"Пристроена новая комната «{r.name}»!");
+            ui.RebuildTunnels();
+            Notify();
+        }
+
         // One more cell for monsters or chests; each costs more than the last.
         public void Expand(Room r)
         {
@@ -670,11 +784,16 @@ namespace Dungeon
         {
             level++;
             kills = 0;
+            wrath = level >= 4 ? 2 : 1;
+            trapStats.Clear();
+            roomStats.Clear();
+            stolenThisLevel = 0;
             inAuction = false;
             spawnTimer = 25f;
             if (level % 3 == 0) { heroPending = true; RollNextParty(); }
             ApplyTimeScale();
             Log($"Уровень {level}: нужно {Goal} жертв");
+            SaveSystem.Save(this);
             Notify();
         }
 
@@ -690,7 +809,7 @@ namespace Dungeon
             ApplyTimeScale();
         }
 
-        void ApplyTimeScale() => Time.timeScale = paused || inAuction || gameOver || inMenu ? 0 : 1;
+        public void ApplyTimeScale() => Time.timeScale = paused || inAuction || gameOver || inMenu ? 0 : GameSettings.Speed;
 
         public void Restart()
         {

@@ -82,6 +82,40 @@ namespace Dungeon
             src.PlayOneShot(Clip(name, dur, wave), volume);
         }
 
+        static AudioSource music;
+
+        // A 16-second dungeon loop: a slow minor chord drone with a soft arpeggio on top.
+        public static void Music(float volume)
+        {
+            if (!music)
+            {
+                music = new GameObject("Music").AddComponent<AudioSource>();
+                music.loop = true;
+                music.ignoreListenerPause = true;
+                music.clip = Clip("music", 16f, MusicWave);
+                music.Play();
+            }
+            music.volume = volume * 0.6f;
+        }
+
+        static readonly float[] roots = { 110f, 87.31f, 130.81f, 98f };                 // Am, F, C, G
+        static readonly float[][] chords = { new[] { 1f, 1.2f, 1.5f }, new[] { 1f, 1.25f, 1.5f }, new[] { 1f, 1.25f, 1.5f }, new[] { 1f, 1.25f, 1.5f } };
+        static readonly int[] pattern = { 0, 1, 2, 1, 0, 2, 1, 2 };
+
+        static float MusicWave(float t)
+        {
+            var ci = (int)(t / 2f) % 4;
+            var local = t % 2f;
+            var root = roots[ci];
+            var env = Mathf.Min(1f, local * 3f, (2f - local) * 3f);
+            var pad = 0.16f * env * (Mathf.Sin(2 * Mathf.PI * root * t) + 0.5f * Mathf.Sin(2 * Mathf.PI * root * 1.5f * t) + 0.3f * Mathf.Sin(2 * Mathf.PI * root * 0.5f * t));
+            var step = (int)(t / 0.25f);
+            var lt = t - step * 0.25f;
+            var note = root * 2f * chords[ci][pattern[step % pattern.Length]];
+            var arp = 0.09f * Mathf.Sin(2 * Mathf.PI * note * t) * Mathf.Exp(-lt * 9f);
+            return pad + arp;
+        }
+
         public static void Hit() => Play("hit", 0.12f, t => Noise() * Mathf.Exp(-t * 35f), 0.35f, 0.07f);
         public static void Coin() => Play("coin", 0.3f, t => Sq(t < 0.07f ? 1320f : 1760f, t) * 0.3f * Mathf.Exp(-t * 7f), 0.5f);
         public static void Trap() => Play("trap", 0.35f, t => Mathf.Sin(2 * Mathf.PI * 90f * t) * Mathf.Exp(-t * 10f) + Noise() * 0.6f * Mathf.Exp(-t * 25f), 0.6f);

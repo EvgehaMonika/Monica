@@ -15,6 +15,7 @@ namespace Dungeon
         public float grow;                     // seconds in the incubator
         public float hp, armor, damage, speed, range, cooldown, scale = 2f;
         public bool ranged, boss, starter, hireOnly;
+        public string ability;                 // split, petrify, clone
         public Color shot = Color.white;
         public float Power => hp * 0.1f + damage / cooldown * 2f + armor;
     }
@@ -24,6 +25,9 @@ namespace Dungeon
         public string id, name;
         public int cost;
         public float damage, fear, slow;       // slow: seconds at half speed, and ranged monsters hit them harder
+        public float burn;                     // seconds on fire, 5 damage a second
+        public bool turn, capture;             // turn: the victim runs back; capture: the net drags it to the prison
+        public string desc;
         public Color color;
     }
 
@@ -115,13 +119,13 @@ namespace Dungeon
     {
         public static readonly List<MonsterDef> Monsters = new()
         {
-            new() { id = "slime", name = "Зелёная слизь", folder = "Green_Slime", cost = 15, grow = 6, hp = 30, armor = 0, damage = 4, speed = 1.2f, range = 1.1f, cooldown = 1f, scale = 1.6f, starter = true, shot = Color.green },
+            new() { id = "slime", name = "Зелёная слизь", folder = "Green_Slime", ability = "split", cost = 15, grow = 6, hp = 30, armor = 0, damage = 4, speed = 1.2f, range = 1.1f, cooldown = 1f, scale = 1.6f, starter = true, shot = Color.green },
             new() { id = "skel_w", name = "Скелет-воин", folder = "Skeleton_Warrior", cost = 30, grow = 10, hp = 60, armor = 3, damage = 8, speed = 1.4f, range = 1.3f, cooldown = 1.1f, starter = true },
             new() { id = "skel_a", name = "Скелет-лучник", folder = "Skeleton_Archer", cost = 35, grow = 10, hp = 40, armor = 1, damage = 7, speed = 1.3f, range = 6f, cooldown = 1.6f, ranged = true, starter = true, shot = new Color(0.9f, 0.9f, 0.8f) },
-            new() { id = "red_slime", name = "Огненная слизь", folder = "Red_Slime", cost = 40, grow = 12, hp = 55, armor = 1, damage = 10, speed = 1.3f, range = 1.1f, cooldown = 1f, scale = 1.7f, shot = new Color(1f, 0.4f, 0.1f) },
+            new() { id = "red_slime", name = "Огненная слизь", folder = "Red_Slime", ability = "split", cost = 40, grow = 12, hp = 55, armor = 1, damage = 10, speed = 1.3f, range = 1.1f, cooldown = 1f, scale = 1.7f, shot = new Color(1f, 0.4f, 0.1f) },
             new() { id = "skel_s", name = "Скелет-копейщик", folder = "Skeleton_Spearman", cost = 50, grow = 14, hp = 80, armor = 5, damage = 10, speed = 1.4f, range = 1.9f, cooldown = 1.1f },
-            new() { id = "gorgon", name = "Горгона", folder = "Gorgon_1", cost = 90, grow = 20, hp = 140, armor = 4, damage = 16, speed = 1.5f, range = 1.6f, cooldown = 1.2f },
-            new() { id = "kitsune", name = "Кицунэ", folder = "Kitsune", cost = 110, grow = 22, hp = 90, armor = 2, damage = 18, speed = 1.8f, range = 5f, cooldown = 1.4f, ranged = true, shot = new Color(1f, 0.3f, 0.8f) },
+            new() { id = "gorgon", name = "Горгона", folder = "Gorgon_1", ability = "petrify", cost = 90, grow = 20, hp = 140, armor = 4, damage = 16, speed = 1.5f, range = 1.6f, cooldown = 1.2f },
+            new() { id = "kitsune", name = "Кицунэ", folder = "Kitsune", ability = "clone", cost = 110, grow = 22, hp = 90, armor = 2, damage = 18, speed = 1.8f, range = 5f, cooldown = 1.4f, ranged = true, shot = new Color(1f, 0.3f, 0.8f) },
             new() { id = "karasu", name = "Карасу-тэнгу", folder = "Karasu_tengu", cost = 120, grow = 24, hp = 150, armor = 6, damage = 20, speed = 2.2f, range = 1.5f, cooldown = 1f },
             new() { id = "yamabushi", name = "Ямабуси-тэнгу", folder = "Yamabushi_tengu", cost = 140, grow = 26, hp = 190, armor = 8, damage = 22, speed = 1.6f, range = 1.6f, cooldown = 1.1f },
             new() { id = "minotaur", name = "Минотавр (мини-босс)", folder = "Minotaur_1", cost = 400, hp = 450, armor = 10, damage = 35, speed = 1.3f, range = 1.9f, cooldown = 1.5f, scale = 2.6f, boss = true, hireOnly = true },
@@ -130,10 +134,13 @@ namespace Dungeon
 
         public static readonly List<TrapDef> Traps = new()
         {
-            new() { id = "spikes", name = "Шипы", cost = 20, damage = 18, fear = 4, color = new Color(0.75f, 0.75f, 0.8f) },
-            new() { id = "gas", name = "Ядовитый газ", cost = 35, damage = 12, fear = 15, slow = 5, color = new Color(0.4f, 0.9f, 0.3f) },
-            new() { id = "fire", name = "Огненная руна", cost = 50, damage = 35, fear = 8, color = new Color(1f, 0.45f, 0.1f) },
-            new() { id = "terror", name = "Руна ужаса", cost = 40, damage = 0, fear = 45, color = new Color(0.6f, 0.2f, 0.9f) },
+            new() { id = "spikes", name = "Шипы", cost = 20, damage = 18, fear = 4, color = new Color(0.75f, 0.75f, 0.8f), desc = "простые и дешёвые" },
+            new() { id = "spikes2", name = "Шипы II", cost = 55, damage = 38, fear = 8, color = new Color(0.9f, 0.35f, 0.3f), desc = "вдвое больнее" },
+            new() { id = "gas", name = "Ядовитый газ", cost = 35, damage = 12, fear = 15, slow = 5, color = new Color(0.4f, 0.9f, 0.3f), desc = "замедляет на 5 с; лучники бьют сильнее" },
+            new() { id = "fire", name = "Огненная руна", cost = 50, damage = 25, fear = 8, burn = 4, color = new Color(1f, 0.45f, 0.1f), desc = "поджигает: ещё 4 с урона" },
+            new() { id = "terror", name = "Руна ужаса", cost = 40, damage = 0, fear = 45, color = new Color(0.6f, 0.2f, 0.9f), desc = "только страх, зато какой" },
+            new() { id = "turn", name = "Руна разворота", cost = 70, damage = 0, fear = 10, turn = true, color = new Color(0.3f, 0.7f, 1f), desc = "жертва сразу бежит назад (не герой)" },
+            new() { id = "net", name = "Ловчая сеть", cost = 60, damage = 4, fear = 5, capture = true, color = new Color(0.66f, 0.48f, 0.26f), desc = "ловит раненого (HP < 60%) или оборванца в темницу" },
         };
 
         public static readonly List<TreasureDef> Treasures = new()
@@ -197,6 +204,14 @@ namespace Dungeon
         public static string Stars(int mlevel) => mlevel > 0 ? " " + new string('★', mlevel) : "";
 
         // Which classes a monster of this attribute hits twice as hard.
+        public static string AbilityText(string ability) => ability switch
+        {
+            "split" => "при смерти делится на две малые",
+            "petrify" => "взглядом обращает врага в камень",
+            "clone" => "в бою создаёт иллюзию-двойника",
+            _ => "",
+        };
+
         public static string StrongVs(Attr a)
         {
             if (a == Attr.None) return "";

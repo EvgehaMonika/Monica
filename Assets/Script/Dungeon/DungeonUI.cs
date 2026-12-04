@@ -55,7 +55,8 @@ namespace Dungeon
         RectTransform canvas, blueprint, roomView, handRow, modal, modalContent, markerLayer;
         RawImage grid;
         Text stats, logText, roomInfo, pauseLabel, pausedBanner, modalTitle, fameText, nextPartyText, toastText, expandLabel;
-        Button modalClose, expandBtn;
+        Button modalClose, expandBtn, wrathBtn;
+        Text wrathLabel;
         GameObject toastPanel;
         float toastUntil, shake;
 
@@ -63,9 +64,6 @@ namespace Dungeon
         public static bool SkipMenu;
 
         GameObject menu, help;
-        Text menuPlayLabel;
-        Button menuRestart;
-        RectTransform menuQuit;
         bool started;
 
         public void Toast(string msg)
@@ -77,7 +75,11 @@ namespace Dungeon
         public void Shake(float amount) => shake = Mathf.Max(shake, amount);
         Modal open;
         Room viewing;
-        readonly List<(Room r, Outline outline, Text label)> roomWidgets = new();
+        readonly List<(Room r, Outline outline, Text label, CanvasGroup group)> roomWidgets = new();
+        readonly Dictionary<Room, float> roomFlash = new();
+        Lines[] tunnels;
+
+        public void FlashRoom(Room r) => roomFlash[r] = Time.unscaledTime + 0.6f;
         readonly List<Image> markers = new();
         readonly List<(IncubatorSlot slot, Text text, RectTransform fill, Image portrait)> incubRows = new();
         readonly List<(Image img, Sprite[] frames)> portraits = new();
@@ -119,6 +121,7 @@ namespace Dungeon
             started = SkipMenu;
             SkipMenu = false;
             ShowMenu(!started);
+            GameSettings.Apply();
         }
 
         // ---------- building blocks ----------
@@ -256,7 +259,8 @@ namespace Dungeon
         void BuildTopBar()
         {
             var bar = Panel(canvas, "TopBar", new Color(0.02f, 0.04f, 0.09f, 0.97f), new Vector2(0, 0.94f), Vector2.one).transform;
-            stats = Label(bar, "", 17, Color.white, TextAnchor.MiddleLeft, new Vector2(0.006f, 0), new Vector2(0.6f, 1));
+            stats = Label(bar, "", 17, Color.white, TextAnchor.MiddleLeft, new Vector2(0.006f, 0), new Vector2(0.555f, 1));
+            topSpeedLabel = Btn(bar, $"×{GameSettings.Speed}", new Color(0.2f, 0.3f, 0.3f), CycleSpeed, new Vector2(0.56f, 0.1f), new Vector2(0.6f, 0.9f), 20).GetComponentInChildren<Text>();
             Btn(bar, "Меню", new Color(0.25f, 0.25f, 0.3f), () => ShowMenu(true), new Vector2(0.605f, 0.1f), new Vector2(0.665f, 0.9f), 20);
             Btn(bar, "Торговец", new Color(0.45f, 0.33f, 0.08f), () => OpenModal(Modal.Trader), new Vector2(0.67f, 0.1f), new Vector2(0.77f, 0.9f));
             Btn(bar, "Инкубатор", new Color(0.12f, 0.38f, 0.18f), () => OpenModal(Modal.Incubator), new Vector2(0.78f, 0.1f), new Vector2(0.88f, 0.9f));
@@ -294,14 +298,8 @@ namespace Dungeon
             var wall = CorridorLines("TunnelWalls", 20f, new Color(0.45f, 0.8f, 1f, 0.35f));
             var core = CorridorLines("TunnelCore", 3f, new Color(0.6f, 0.9f, 1f, 0.9f));
             wall.transform.SetSiblingIndex(tunnel.transform.GetSiblingIndex()); // walls under the dark body
-            foreach (var r in g.rooms)
-                foreach (var n in r.next)
-                {
-                    var p = Path(r.index, n);
-                    for (var i = 1; i < p.Count; i++)
-                        foreach (var l in new[] { wall, tunnel, core }) l.segs.Add((p[i - 1], p[i]));
-                }
-            foreach (var l in new[] { wall, tunnel, core }) l.SetVerticesDirty();
+            tunnels = new[] { wall, tunnel, core };
+            RebuildTunnels();
 
             Label(blueprint, "МАГИЧЕСКИЙ ЧЕРТЁЖ ПОДЗЕМЕЛЬЯ", 28, Cyan, TextAnchor.MiddleCenter, new Vector2(0.3f, 0.94f), new Vector2(0.7f, 1f)).fontStyle = FontStyle.Bold;
             Label(blueprint, "<color=#ff5a4a>●</color> авантюристы   <color=#ffe14a>●</color> бегут   <color=#5aff78>●</color> монстры   ·   нажмите на комнату, чтобы войти", 15,
@@ -316,12 +314,12 @@ namespace Dungeon
                 outline.effectDistance = new Vector2(2, -2);
                 var b = bg.gameObject.AddComponent<Button>();
                 b.targetGraphic = bg;
-                b.onClick.AddListener(() => ShowRoom(room));
+                b.onClick.AddListener(() => { if (room.locked) g.BuildRoom(room); else ShowRoom(room); });
                 var stripe = Panel(bg.transform, "Stripe", RoomColor(r.type), new Vector2(0, 0.74f), Vector2.one);
                 stripe.raycastTarget = false;
                 Label(stripe.transform, r.name, 17, Color.white, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one).fontStyle = FontStyle.Bold;
                 var label = Label(bg.transform, "", 14, new Color(0.78f, 0.92f, 1f), TextAnchor.UpperCenter, new Vector2(0.03f, 0.4f), new Vector2(0.97f, 0.72f));
-                roomWidgets.Add((r, outline, label));
+                roomWidgets.Add((r, outline, label, bg.gameObject.AddComponent<CanvasGroup>()));
             }
             markerLayer = Box(blueprint, "Markers", Vector2.zero, Vector2.one);
 
@@ -334,6 +332,22 @@ namespace Dungeon
             nextPartyText = Label(next.transform, "", 15, Color.white, TextAnchor.UpperLeft, new Vector2(0.04f, 0.04f), new Vector2(0.96f, 0.96f));
         }
 
+        public void RebuildTunnels()
+        {
+            foreach (var l in tunnels) l.segs.Clear();
+            foreach (var r in g.rooms)
+            {
+                if (r.locked) continue;
+                foreach (var n in r.next)
+                {
+                    var p = Path(r.index, n);
+                    for (var i = 1; i < p.Count; i++)
+                        foreach (var l in tunnels) l.segs.Add((p[i - 1], p[i]));
+                }
+            }
+            foreach (var l in tunnels) l.SetVerticesDirty();
+        }
+
         void BuildRoomView()
         {
             roomView = Box(canvas, "RoomView", new Vector2(0, 0.14f), new Vector2(1, 0.94f));
@@ -342,6 +356,8 @@ namespace Dungeon
             roomInfo = Label(info.transform, "", 18, Color.white, TextAnchor.UpperLeft, new Vector2(0.04f, 0.02f), new Vector2(0.96f, 0.84f));
             expandBtn = Btn(roomView, "", new Color(0.2f, 0.35f, 0.25f), () => g.Expand(viewing), new Vector2(0.005f, 0.43f), new Vector2(0.3f, 0.49f), 18);
             expandLabel = expandBtn.GetComponentInChildren<Text>();
+            wrathBtn = Btn(roomView, "", new Color(0.55f, 0.1f, 0.1f), () => g.BossWrath(viewing), new Vector2(0.005f, 0.36f), new Vector2(0.3f, 0.42f), 18);
+            wrathLabel = wrathBtn.GetComponentInChildren<Text>();
             Label(roomView, "Выберите карту внизу и нажмите на светящуюся ячейку (ловушку — в любое место пола).\nНажмите на поставленное, чтобы забрать обратно в руку.", 18,
                 new Color(1, 1, 1, 0.9f), TextAnchor.UpperRight, new Vector2(0.4f, 0.9f), new Vector2(0.995f, 0.995f));
         }
@@ -403,6 +419,17 @@ namespace Dungeon
 
         // ---------- main menu ----------
 
+        readonly List<(RectTransform rt, Func<bool> visible)> menuButtons = new();
+        GameObject settingsPanel;
+        Text volumeLabel, musicLabel, speedLabel, topSpeedLabel;
+        public bool Started => started;
+
+        void MenuButton(string text, Color color, Action click, Func<bool> visible)
+        {
+            var b = Btn(menu.transform, text, color, click, new Vector2(0.38f, 0.5f), new Vector2(0.62f, 0.57f), 30);
+            menuButtons.Add(((RectTransform)b.transform, visible));
+        }
+
         void BuildMenu()
         {
             var bg = Panel(canvas, "Menu", new Color(0.03f, 0.09f, 0.2f, 1f), Vector2.zero, Vector2.one);
@@ -415,38 +442,88 @@ namespace Dungeon
             vignette.texture = VignetteTexture();
             vignette.raycastTarget = false;
 
-            var title = Label(bg.transform, "МЕНЕДЖЕР ПОДЗЕМЕЛЬЯ", 84, Cyan, TextAnchor.MiddleCenter, new Vector2(0.1f, 0.7f), new Vector2(0.9f, 0.86f));
+            var title = Label(bg.transform, "МЕНЕДЖЕР ПОДЗЕМЕЛЬЯ", 84, Cyan, TextAnchor.MiddleCenter, new Vector2(0.1f, 0.74f), new Vector2(0.9f, 0.9f));
             title.fontStyle = FontStyle.Bold;
             title.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.8f);
             Label(bg.transform, "Расставляйте монстров и ловушки, приманивайте авантюристов сокровищами\nи приносите их в жертву боссу. Не дайте им добраться до вашего кабинета!", 24,
-                new Color(0.75f, 0.9f, 1f, 0.9f), TextAnchor.MiddleCenter, new Vector2(0.1f, 0.6f), new Vector2(0.9f, 0.7f));
+                new Color(0.75f, 0.9f, 1f, 0.9f), TextAnchor.MiddleCenter, new Vector2(0.1f, 0.64f), new Vector2(0.9f, 0.74f));
 
-            var play = Btn(bg.transform, "Новая игра", new Color(0.12f, 0.45f, 0.2f), () => { started = true; ShowMenu(false); },
-                new Vector2(0.38f, 0.47f), new Vector2(0.62f, 0.55f), 30);
-            menuPlayLabel = play.GetComponentInChildren<Text>();
-            Btn(bg.transform, "Как играть", new Color(0.15f, 0.3f, 0.5f), () => help.SetActive(true), new Vector2(0.38f, 0.37f), new Vector2(0.62f, 0.45f), 30);
-            menuRestart = Btn(bg.transform, "Начать заново", new Color(0.45f, 0.3f, 0.1f), g.Restart, new Vector2(0.38f, 0.27f), new Vector2(0.62f, 0.35f), 30);
-            menuQuit = (RectTransform)Btn(bg.transform, "Выход", new Color(0.42f, 0.12f, 0.12f), Quit, new Vector2(0.38f, 0.17f), new Vector2(0.62f, 0.25f), 30).transform;
-            Label(bg.transform, "Esc — меню · пауза — кнопка вверху", 18, new Color(1, 1, 1, 0.45f), TextAnchor.MiddleCenter, new Vector2(0.3f, 0.04f), new Vector2(0.7f, 0.1f));
+            var green = new Color(0.12f, 0.45f, 0.2f);
+            MenuButton("Продолжить", green, () => ShowMenu(false), () => started);
+            MenuButton("Продолжить сохранение", green, () =>
+            {
+                started = true;
+                SaveSystem.Load(g);
+                ShowMenu(false);
+            }, () => !started && SaveSystem.Exists);
+            MenuButton("Новая игра", !SaveSystem.Exists ? green : new Color(0.3f, 0.36f, 0.2f), () =>
+            {
+                started = true;
+                SaveSystem.Delete();
+                StartTutorial();
+                ShowMenu(false);
+            }, () => !started);
+            MenuButton("Как играть", new Color(0.15f, 0.3f, 0.5f), () => help.SetActive(true), () => true);
+            MenuButton("Настройки", new Color(0.25f, 0.27f, 0.35f), () => settingsPanel.SetActive(true), () => true);
+            MenuButton("Начать заново", new Color(0.45f, 0.3f, 0.1f), () => { SaveSystem.Delete(); g.Restart(); }, () => started);
+            MenuButton("Выход", new Color(0.42f, 0.12f, 0.12f), Quit, () => true);
+            Label(bg.transform, "Игра сохраняется сама: в начале уровня, раз в минуту и при выходе в меню", 18, new Color(1, 1, 1, 0.45f), TextAnchor.MiddleCenter, new Vector2(0.2f, 0.03f), new Vector2(0.8f, 0.08f));
 
-            var h = Panel(bg.transform, "Help", new Color(0.02f, 0.05f, 0.11f, 0.98f), new Vector2(0.15f, 0.08f), new Vector2(0.85f, 0.92f));
+            BuildHelp(bg.transform);
+            BuildSettings(bg.transform);
+        }
+
+        void BuildHelp(Transform parent)
+        {
+            var h = Panel(parent, "Help", new Color(0.02f, 0.05f, 0.11f, 0.98f), new Vector2(0.15f, 0.08f), new Vector2(0.85f, 0.92f));
             help = h.gameObject;
             var ho = help.AddComponent<Outline>();
             ho.effectColor = Cyan;
             ho.effectDistance = new Vector2(3, -3);
             Label(h.transform, "Как играть", 40, Cyan, TextAnchor.MiddleCenter, new Vector2(0.05f, 0.88f), new Vector2(0.95f, 0.98f)).fontStyle = FontStyle.Bold;
             Label(h.transform,
-                "• <b>Чертёж</b> показывает подземелье: красные точки — авантюристы, зелёные — ваши монстры. Нажмите на комнату, чтобы войти.\n" +
+                "• <b>Чертёж</b> показывает подземелье: красные точки — авантюристы, зелёные — ваши монстры. Нажмите на комнату, чтобы войти. Тусклые комнаты можно пристроить за деньги.\n" +
                 "• <b>Карты</b> внизу: выберите карту и нажмите на светящуюся ячейку. Монстров — в комнаты монстров, сокровища — в сокровищницы, ловушки — в любое место пола.\n" +
-                "• <b>Инкубатор</b> выращивает монстров; ресурс с аукциона даёт атрибут. Огонь, камень и кровь тролля бьют вдвое по классам, слабым к ним.\n" +
-                "• <b>Торговец</b> скупает вещи погибших и продаёт ловушки и сокровища. Сокровища приманивают авантюристов — ставьте ловушки на пути к сундукам.\n" +
-                "• <b>Следующий отряд</b> виден на чертеже заранее — готовьтесь к его слабостям. Каждый третий уровень приходит герой.\n" +
+                "• <b>Инкубатор</b> выращивает монстров. Ресурс с аукциона даёт атрибут: огонь, камень и кровь тролля бьют вдвое по классам, слабым к ним. У слизи, горгоны и кицунэ есть особые умения.\n" +
+                "• <b>Торговец</b> скупает вещи погибших и продаёт ловушки и сокровища. Сокровища приманивают авантюристов — ставьте ловушки на пути к сундукам. Пойманных сетью держит <b>темница</b>: выкуп или жертва.\n" +
+                "• <b>Следующий отряд</b> виден на чертеже заранее. Каждый третий уровень приходит герой. Раз за уровень можно обрушить <b>гнев босса</b> на комнату.\n" +
                 "• Напуганные авантюристы бегут и разносят <b>слухи</b>: популярность растёт, приходят сильнее и чаще. Знакомые ловушки и монстров они обходят — переставляйте.\n" +
-                "• Монстры набираются <b>опыта</b> и получают звёзды. Комнаты можно расширять.\n" +
                 "• Наберите нужное число <b>жертв</b> — получите зарплату и аукцион. Три прорыва к менеджеру — и вас уволят.",
-                24, Color.white, TextAnchor.UpperLeft, new Vector2(0.05f, 0.14f), new Vector2(0.95f, 0.86f)).lineSpacing = 1.25f;
+                22, Color.white, TextAnchor.UpperLeft, new Vector2(0.05f, 0.14f), new Vector2(0.95f, 0.86f)).lineSpacing = 1.2f;
             Btn(h.transform, "Понятно", new Color(0.12f, 0.45f, 0.2f), () => help.SetActive(false), new Vector2(0.4f, 0.03f), new Vector2(0.6f, 0.11f), 26);
             help.SetActive(false);
+        }
+
+        void BuildSettings(Transform parent)
+        {
+            var p = Panel(parent, "Settings", new Color(0.02f, 0.05f, 0.11f, 0.98f), new Vector2(0.3f, 0.2f), new Vector2(0.7f, 0.8f));
+            settingsPanel = p.gameObject;
+            var o = settingsPanel.AddComponent<Outline>();
+            o.effectColor = Cyan;
+            o.effectDistance = new Vector2(3, -3);
+            Label(p.transform, "Настройки", 40, Cyan, TextAnchor.MiddleCenter, new Vector2(0.05f, 0.84f), new Vector2(0.95f, 0.97f)).fontStyle = FontStyle.Bold;
+            var c = new Color(0.15f, 0.25f, 0.4f);
+            volumeLabel = Btn(p.transform, "", c, () => { GameSettings.Volume = GameSettings.Next(GameSettings.Volume); RefreshSettings(); }, new Vector2(0.1f, 0.66f), new Vector2(0.9f, 0.78f), 26).GetComponentInChildren<Text>();
+            musicLabel = Btn(p.transform, "", c, () => { GameSettings.MusicVolume = GameSettings.Next(GameSettings.MusicVolume); RefreshSettings(); }, new Vector2(0.1f, 0.51f), new Vector2(0.9f, 0.63f), 26).GetComponentInChildren<Text>();
+            speedLabel = Btn(p.transform, "", c, CycleSpeed, new Vector2(0.1f, 0.36f), new Vector2(0.9f, 0.48f), 26).GetComponentInChildren<Text>();
+            Btn(p.transform, "Полный экран: вкл/выкл", c, () => Screen.fullScreen = !Screen.fullScreen, new Vector2(0.1f, 0.21f), new Vector2(0.9f, 0.33f), 26);
+            Btn(p.transform, "Готово", new Color(0.12f, 0.45f, 0.2f), () => settingsPanel.SetActive(false), new Vector2(0.3f, 0.04f), new Vector2(0.7f, 0.15f), 26);
+            settingsPanel.SetActive(false);
+            RefreshSettings();
+        }
+
+        void CycleSpeed()
+        {
+            GameSettings.Speed = GameSettings.Speed % 3 + 1;
+            RefreshSettings();
+        }
+
+        void RefreshSettings()
+        {
+            volumeLabel.text = $"Громкость: {GameSettings.Volume * 100:0}%";
+            musicLabel.text = $"Музыка: {GameSettings.MusicVolume * 100:0}%";
+            speedLabel.text = $"Скорость игры: ×{GameSettings.Speed}";
+            if (topSpeedLabel) topSpeedLabel.text = $"×{GameSettings.Speed}";
         }
 
         void ShowMenu(bool on)
@@ -454,16 +531,25 @@ namespace Dungeon
             menu.SetActive(on);
             menu.transform.SetAsLastSibling();
             help.SetActive(false);
-            menuPlayLabel.text = started ? "Продолжить" : "Новая игра";
-            menuRestart.gameObject.SetActive(started);
-            var y = started ? 0.17f : 0.27f; // no gap where "start over" is hidden
-            menuQuit.anchorMin = new Vector2(0.38f, y);
-            menuQuit.anchorMax = new Vector2(0.62f, y + 0.08f);
+            settingsPanel.SetActive(false);
+            // Stack the buttons that apply right now, top to bottom, without gaps.
+            var y = 0.56f;
+            foreach (var (rt, visible) in menuButtons)
+            {
+                var show = visible();
+                rt.gameObject.SetActive(show);
+                if (!show) continue;
+                rt.anchorMin = new Vector2(0.38f, y);
+                rt.anchorMax = new Vector2(0.62f, y + 0.07f);
+                y -= 0.085f;
+            }
+            if (on && started && !g.gameOver) SaveSystem.Save(g);
             g.SetMenu(on);
         }
 
-        static void Quit()
+        void Quit()
         {
+            if (started && !g.gameOver) SaveSystem.Save(g);
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;
 #else
@@ -471,6 +557,51 @@ namespace Dungeon
 #endif
         }
 
+        // ---------- tutorial ----------
+
+        int tutorial = -1;
+        Room tutorialRoom;
+
+        void StartTutorial()
+        {
+            if (GameSettings.TutorialDone) return;
+            tutorial = 0;
+            g.tutorialHold = true;
+            g.nextParty.Clear();
+            g.nextParty.Add((DB.Rabble[1], 1, null)); // the very first visitor: one lonely beggar
+        }
+
+        string TutorialText => tutorial switch
+        {
+            0 => "Обучение 1/5 · Нажмите на комнату «Зал стражи» на чертеже (она мигает зелёным)",
+            1 => "Обучение 2/5 · Выберите внизу карту монстра, например «Скелет-воин»",
+            2 => "Обучение 3/5 · Нажмите на светящуюся ячейку в комнате — монстр встанет на неё",
+            3 => "Обучение 4/5 · Ловушки ставятся в любое место пола: выберите «Шипы» и нажмите на пол",
+            _ => "Обучение 5/5 · Готово! Отряд уже идёт — следите за ним на чертеже (Esc). Подробнее — «Как играть» в меню",
+        };
+
+        void UpdateTutorial()
+        {
+            if (tutorial < 0) return;
+            var monsters = 0;
+            var traps = 0;
+            foreach (var r in g.rooms) { monsters += r.MonsterCount(); traps += r.traps.Count; }
+            tutorialRoom = tutorial == 0 ? g.rooms[1] : null;
+            if (tutorial == 0 && viewing != null && viewing.type == RoomType.Monster) tutorial = 1;
+            else if (tutorial == 1 && g.Selected?.kind == CardKind.Monster) tutorial = 2;
+            else if (tutorial == 2 && monsters > 0) tutorial = 3;
+            else if (tutorial == 3 && traps > 0)
+            {
+                tutorial = 4;
+                g.tutorialHold = false;
+                g.spawnTimer = Mathf.Min(g.spawnTimer, 8f);
+            }
+            else if (tutorial == 4 && g.kills + g.parties.Count > 0 && g.spawnTimer > 10f)
+            {
+                tutorial = -1;
+                GameSettings.TutorialDone = true;
+            }
+        }
 
         // ---------- navigation ----------
 
@@ -544,11 +675,14 @@ namespace Dungeon
         void Update()
         {
             stats.text = $"Монеты: <color=#ffd84a>{g.money}</color>  Жертвы: {g.kills}/{g.Goal}  Ур. {g.level}  Популярность: {g.popularity:0}  " +
-                         $"Интерес: {g.Interest:0.#}  Слухи: {g.rumors.Count}  Жизни: {g.lives}  Добыча: {g.loot.Count}  Отряд через: {Mathf.Max(0, g.spawnTimer):0} с";
+                         $"Интерес: {g.Interest:0.#}  Слухи: {g.rumors.Count}  Жизни: {g.lives}  Пленники: {g.prisoners.Count}/{DungeonGame.PrisonMax}  Добыча: {g.loot.Count}  Отряд через: {Mathf.Max(0, g.spawnTimer):0} с";
             pauseLabel.text = g.paused ? "Продолжить" : "Пауза";
             pausedBanner.enabled = g.paused && open == Modal.None;
             logText.text = string.Join("\n", g.log);
-            toastPanel.SetActive(Time.unscaledTime < toastUntil && open == Modal.None);
+            UpdateTutorial();
+            var toastOn = Time.unscaledTime < toastUntil;
+            if (!toastOn && tutorial >= 0) toastText.text = TutorialText;
+            toastPanel.SetActive((toastOn || tutorial >= 0) && open == Modal.None);
 
             if (viewing == null) UpdateBlueprint();
             else UpdateRoomView();
@@ -557,6 +691,7 @@ namespace Dungeon
             if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
             {
                 if (help.activeSelf) help.SetActive(false);
+                else if (settingsPanel.activeSelf) settingsPanel.SetActive(false);
                 else if (menu.activeSelf) { if (started) ShowMenu(false); }
                 else if (open is Modal.Trader or Modal.Incubator) CloseModal();
                 else if (viewing != null) ShowBlueprint();
@@ -570,9 +705,15 @@ namespace Dungeon
             grid.uvRect = new Rect(0, 0, size.x / 80f, size.y / 80f);
             nextPartyText.text = $"<color=#ff8a7a><b>СЛЕДУЮЩИЙ ОТРЯД</b></color> · через {Mathf.Max(0, g.spawnTimer):0} с\n{g.NextPartyText()}";
             fameText.text = $"Слава: <b>{g.Fame}</b> — идут {g.Visitors}\n<size=13>отряды по {g.PartySizeMin}–{g.PartySizeMax} чел., ур. {g.PartyLevel}, примерно раз в {g.SpawnInterval:0} с</size>";
-            foreach (var (r, outline, label) in roomWidgets)
+            foreach (var (r, outline, label, group) in roomWidgets)
             {
-                outline.effectColor = r.InBattle ? Color.Lerp(Color.red, Color.yellow, Mathf.PingPong(Time.unscaledTime * 3f, 1f)) : Cyan;
+                group.alpha = r.locked ? 0.45f : 1f;
+                var flash = roomFlash.TryGetValue(r, out var until) && Time.unscaledTime < until;
+                outline.effectColor = flash ? Color.red
+                    : r.InBattle ? Color.Lerp(Color.red, Color.yellow, Mathf.PingPong(Time.unscaledTime * 3f, 1f))
+                    : tutorialRoom == r ? Color.Lerp(Color.green, Color.white, Mathf.PingPong(Time.unscaledTime * 2f, 1f))
+                    : Cyan;
+                outline.effectDistance = flash ? new Vector2(5, -5) : new Vector2(2, -2);
                 label.text = RoomSummary(r);
             }
 
@@ -638,6 +779,7 @@ namespace Dungeon
 
         string RoomSummary(Room r)
         {
+            if (r.locked) return $"<color=#ffd84a>пристроить · {r.buildCost} мон.</color>\n<size=12>нажмите, чтобы выкопать</size>";
             var s = r.type switch
             {
                 RoomType.Monster => $"монстры {r.MonsterCount()}/{r.slots.Length}",
@@ -678,6 +820,8 @@ namespace Dungeon
             var card = g.Selected;
             if (card != null) s += r.Accepts(card.kind) ? $"\nВыбрано: «{card.Title}» — нажмите {(card.kind == CardKind.Trap ? "в любое место пола" : "на ячейку")}" : $"\n«{card.Title}» сюда не ставится";
             roomInfo.text = s;
+            wrathLabel.text = g.wrath > 0 ? $"Гнев босса (зарядов: {g.wrath})" : "Гнев босса — заряд на следующем уровне";
+            wrathBtn.interactable = g.wrath > 0 && r.HasAdventurers();
             expandBtn.gameObject.SetActive(r.CanExpand);
             if (r.CanExpand)
             {
@@ -862,16 +1006,27 @@ namespace Dungeon
                 });
             }
 
+            Header($"Темница — пленники {g.prisoners.Count}/{DungeonGame.PrisonMax}");
+            if (g.prisoners.Count == 0) TextRow("Пусто. Ловчая сеть ловит раненых и оборванцев: за них платят выкуп, а в жертве они дают опыт всем монстрам.", 50);
+            else CardGrid(g.prisoners, 3, 150, (cell, p) =>
+            {
+                var c = Card(cell, new Color(0.66f, 0.48f, 0.26f));
+                Label(c, $"<b>{p.name}</b>\n<size=14>ур. {p.level} · {p.gear.name}</size>", 18, Color.white, TextAnchor.MiddleCenter, new Vector2(0.03f, 0.5f), new Vector2(0.97f, 0.95f));
+                Btn(c, $"Выкуп · {g.Ransom(p)}", gold, () => g.ReleaseForRansom(p), new Vector2(0.05f, 0.08f), new Vector2(0.48f, 0.42f), 16);
+                Btn(c, "В жертву", new Color(0.5f, 0.12f, 0.12f), () => g.SacrificePrisoner(p), new Vector2(0.52f, 0.08f), new Vector2(0.95f, 0.42f), 16);
+            });
+
             Header("Ловушки — карта сразу в руку");
-            CardGrid(DB.Traps, 4, 210, (cell, t) =>
+            CardGrid(DB.Traps, 4, 250, (cell, t) =>
             {
                 var c = Card(cell, t.color);
-                Icon(c, SpriteLib.Triangle, t.color, new Vector2(0.3f, 0.58f), new Vector2(0.7f, 0.9f));
-                Label(c, t.name, 20, Color.white, TextAnchor.MiddleCenter, new Vector2(0.03f, 0.43f), new Vector2(0.97f, 0.57f)).fontStyle = FontStyle.Bold;
-                Label(c, $"урон {t.damage} · страх {t.fear}", 15, muted, TextAnchor.MiddleCenter, new Vector2(0.03f, 0.29f), new Vector2(0.97f, 0.43f));
+                var tf = SpriteLib.Clip("Trap", t.id);
+                Icon(c, tf != null ? tf[0] : SpriteLib.Triangle, tf != null ? Color.white : t.color, new Vector2(0.25f, 0.6f), new Vector2(0.75f, 0.95f));
+                Label(c, t.name, 20, Color.white, TextAnchor.MiddleCenter, new Vector2(0.03f, 0.5f), new Vector2(0.97f, 0.6f)).fontStyle = FontStyle.Bold;
+                Label(c, $"урон {t.damage} · страх {t.fear}\n<size=13>{t.desc}</size>", 15, muted, TextAnchor.MiddleCenter, new Vector2(0.03f, 0.24f), new Vector2(0.97f, 0.5f));
                 var ok = g.money >= t.cost && !g.HandFull;
                 Btn(c, $"Купить · {t.cost}", ok ? new Color(0.36f, 0.16f, 0.5f) : Gray,
-                    () => g.Buy(new Card { kind = CardKind.Trap, trap = t }, t.cost), new Vector2(0.1f, 0.06f), new Vector2(0.9f, 0.26f), 18).interactable = ok;
+                    () => g.Buy(new Card { kind = CardKind.Trap, trap = t }, t.cost), new Vector2(0.1f, 0.04f), new Vector2(0.9f, 0.2f), 18).interactable = ok;
             });
 
             Header("Сокровища — приманка: чем ценнее, тем больше интерес");
@@ -932,7 +1087,7 @@ namespace Dungeon
                 var img = Portrait(c, frames?[0], known ? Color.white : new Color(0.15f, 0.15f, 0.18f), new Vector2(0.2f, 0.43f), new Vector2(0.8f, 0.83f));
                 if (known) portraits.Add((img, frames));
                 Label(c, d.name, 19, known ? Color.white : Color.gray, TextAnchor.MiddleCenter, new Vector2(0.03f, 0.33f), new Vector2(0.97f, 0.43f)).fontStyle = FontStyle.Bold;
-                Label(c, $"HP {d.hp} · брн {d.armor} · урон {d.damage}{(d.ranged ? " · дальн." : "")}\nрастёт {d.grow} с", 14, muted,
+                Label(c, $"HP {d.hp} · брн {d.armor} · урон {d.damage}{(d.ranged ? " · дальн." : "")}\nрастёт {d.grow} с" + (d.ability != null ? $"\n<color=#ffe14a>{DB.AbilityText(d.ability)}</color>" : ""), 14, muted,
                     TextAnchor.MiddleCenter, new Vector2(0.03f, 0.19f), new Vector2(0.97f, 0.33f));
                 var ok = known && g.money >= d.cost && g.FreeIncubator;
                 Btn(c, known ? $"Вырастить · {d.cost}" : "рецепт — на аукционе", ok ? new Color(0.15f, 0.45f, 0.22f) : Gray,
@@ -945,6 +1100,18 @@ namespace Dungeon
         {
             modalTitle.text = $"Уровень {g.level} пройден!  Аукцион";
             TextRow($"Босс доволен жертвами и платит зарплату: <color=#ffd84a>+{g.lastSalary}</color>.   Ваши монеты: <color=#ffd84a>{g.money}</color>", 40);
+            Header("Итоги уровня");
+            var best = "";
+            foreach (var (k, v) in g.roomStats) if (best == "" || v > g.roomStats[best]) best = k;
+            var bestTrap = "";
+            foreach (var (k, v) in g.trapStats) if (bestTrap == "" || v > g.trapStats[bestTrap]) bestTrap = k;
+            Monster star = null;
+            foreach (var room in g.rooms)
+                foreach (var m in room.monsters)
+                    if (m && !m.Dead && (!star || m.mlevel * 10 + m.xp > star.mlevel * 10 + star.xp)) star = m;
+            TextRow($"Самая смертоносная комната: <b>{(best == "" ? "—" : $"{best} ({g.roomStats[best]})")}</b>   ·   " +
+                    $"Лучшая ловушка: <b>{(bestTrap == "" ? "—" : $"{bestTrap} ({g.trapStats[bestTrap]} раз)")}</b>", 34);
+            TextRow($"Ветеран подземелья: <b>{(star ? star.name : "—")}</b>   ·   Украдено авантюристами: <b>{g.stolenThisLevel} мон.</b>   ·   В темнице: <b>{g.prisoners.Count}</b>", 34);
             Header("Лоты");
             foreach (var lot in g.lots)
             {
