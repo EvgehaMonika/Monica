@@ -32,7 +32,7 @@ namespace Dungeon
 
         public int money = 150, kills, level = 1, lives = 3, lastSalary;
         public float popularity = 5f, spawnTimer = 30f;
-        public bool paused, inAuction, gameOver;
+        public bool paused, inAuction, gameOver, inMenu;
         public int selected = -1;
         public Attr incubAttr;
 
@@ -673,7 +673,7 @@ namespace Dungeon
             inAuction = false;
             spawnTimer = 25f;
             if (level % 3 == 0) { heroPending = true; RollNextParty(); }
-            Time.timeScale = paused ? 0 : 1;
+            ApplyTimeScale();
             Log($"Уровень {level}: нужно {Goal} жертв");
             Notify();
         }
@@ -681,11 +681,20 @@ namespace Dungeon
         public void TogglePause()
         {
             paused = !paused;
-            Time.timeScale = paused || inAuction || gameOver ? 0 : 1;
+            ApplyTimeScale();
         }
+
+        public void SetMenu(bool on)
+        {
+            inMenu = on;
+            ApplyTimeScale();
+        }
+
+        void ApplyTimeScale() => Time.timeScale = paused || inAuction || gameOver || inMenu ? 0 : 1;
 
         public void Restart()
         {
+            DungeonUI.SkipMenu = true; // "start over" goes straight into the game
             Time.timeScale = 1;
             SceneManager.LoadScene(SceneManager.GetActiveScene().name);
         }

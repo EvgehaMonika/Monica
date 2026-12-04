@@ -60,6 +60,13 @@ namespace Dungeon
         float toastUntil, shake;
 
         public Room Viewing => viewing;
+        public static bool SkipMenu;
+
+        GameObject menu, help;
+        Text menuPlayLabel;
+        Button menuRestart;
+        RectTransform menuQuit;
+        bool started;
 
         public void Toast(string msg)
         {
@@ -106,8 +113,12 @@ namespace Dungeon
             BuildTopBar();
             BuildHand();
             BuildModal();
+            BuildMenu();
             g.Changed += Refresh;
             ShowBlueprint();
+            started = SkipMenu;
+            SkipMenu = false;
+            ShowMenu(!started);
         }
 
         // ---------- building blocks ----------
@@ -245,7 +256,8 @@ namespace Dungeon
         void BuildTopBar()
         {
             var bar = Panel(canvas, "TopBar", new Color(0.02f, 0.04f, 0.09f, 0.97f), new Vector2(0, 0.94f), Vector2.one).transform;
-            stats = Label(bar, "", 18, Color.white, TextAnchor.MiddleLeft, new Vector2(0.006f, 0), new Vector2(0.665f, 1));
+            stats = Label(bar, "", 17, Color.white, TextAnchor.MiddleLeft, new Vector2(0.006f, 0), new Vector2(0.6f, 1));
+            Btn(bar, "Меню", new Color(0.25f, 0.25f, 0.3f), () => ShowMenu(true), new Vector2(0.605f, 0.1f), new Vector2(0.665f, 0.9f), 20);
             Btn(bar, "Торговец", new Color(0.45f, 0.33f, 0.08f), () => OpenModal(Modal.Trader), new Vector2(0.67f, 0.1f), new Vector2(0.77f, 0.9f));
             Btn(bar, "Инкубатор", new Color(0.12f, 0.38f, 0.18f), () => OpenModal(Modal.Incubator), new Vector2(0.78f, 0.1f), new Vector2(0.88f, 0.9f));
             pauseLabel = Btn(bar, "Пауза", new Color(0.2f, 0.25f, 0.45f), g.TogglePause, new Vector2(0.89f, 0.1f), new Vector2(0.99f, 0.9f)).GetComponentInChildren<Text>();
@@ -389,6 +401,77 @@ namespace Dungeon
             modal.gameObject.SetActive(false);
         }
 
+        // ---------- main menu ----------
+
+        void BuildMenu()
+        {
+            var bg = Panel(canvas, "Menu", new Color(0.03f, 0.09f, 0.2f, 1f), Vector2.zero, Vector2.one);
+            menu = bg.gameObject;
+            var grid2 = Box(bg.transform, "Grid", Vector2.zero, Vector2.one).gameObject.AddComponent<RawImage>();
+            grid2.texture = GridTexture();
+            grid2.uvRect = new Rect(0, 0, 1920 / 80f, 1080 / 80f);
+            grid2.raycastTarget = false;
+            var vignette = Box(bg.transform, "Vignette", Vector2.zero, Vector2.one).gameObject.AddComponent<RawImage>();
+            vignette.texture = VignetteTexture();
+            vignette.raycastTarget = false;
+
+            var title = Label(bg.transform, "МЕНЕДЖЕР ПОДЗЕМЕЛЬЯ", 84, Cyan, TextAnchor.MiddleCenter, new Vector2(0.1f, 0.7f), new Vector2(0.9f, 0.86f));
+            title.fontStyle = FontStyle.Bold;
+            title.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.8f);
+            Label(bg.transform, "Расставляйте монстров и ловушки, приманивайте авантюристов сокровищами\nи приносите их в жертву боссу. Не дайте им добраться до вашего кабинета!", 24,
+                new Color(0.75f, 0.9f, 1f, 0.9f), TextAnchor.MiddleCenter, new Vector2(0.1f, 0.6f), new Vector2(0.9f, 0.7f));
+
+            var play = Btn(bg.transform, "Новая игра", new Color(0.12f, 0.45f, 0.2f), () => { started = true; ShowMenu(false); },
+                new Vector2(0.38f, 0.47f), new Vector2(0.62f, 0.55f), 30);
+            menuPlayLabel = play.GetComponentInChildren<Text>();
+            Btn(bg.transform, "Как играть", new Color(0.15f, 0.3f, 0.5f), () => help.SetActive(true), new Vector2(0.38f, 0.37f), new Vector2(0.62f, 0.45f), 30);
+            menuRestart = Btn(bg.transform, "Начать заново", new Color(0.45f, 0.3f, 0.1f), g.Restart, new Vector2(0.38f, 0.27f), new Vector2(0.62f, 0.35f), 30);
+            menuQuit = (RectTransform)Btn(bg.transform, "Выход", new Color(0.42f, 0.12f, 0.12f), Quit, new Vector2(0.38f, 0.17f), new Vector2(0.62f, 0.25f), 30).transform;
+            Label(bg.transform, "Esc — меню · пауза — кнопка вверху", 18, new Color(1, 1, 1, 0.45f), TextAnchor.MiddleCenter, new Vector2(0.3f, 0.04f), new Vector2(0.7f, 0.1f));
+
+            var h = Panel(bg.transform, "Help", new Color(0.02f, 0.05f, 0.11f, 0.98f), new Vector2(0.15f, 0.08f), new Vector2(0.85f, 0.92f));
+            help = h.gameObject;
+            var ho = help.AddComponent<Outline>();
+            ho.effectColor = Cyan;
+            ho.effectDistance = new Vector2(3, -3);
+            Label(h.transform, "Как играть", 40, Cyan, TextAnchor.MiddleCenter, new Vector2(0.05f, 0.88f), new Vector2(0.95f, 0.98f)).fontStyle = FontStyle.Bold;
+            Label(h.transform,
+                "• <b>Чертёж</b> показывает подземелье: красные точки — авантюристы, зелёные — ваши монстры. Нажмите на комнату, чтобы войти.\n" +
+                "• <b>Карты</b> внизу: выберите карту и нажмите на светящуюся ячейку. Монстров — в комнаты монстров, сокровища — в сокровищницы, ловушки — в любое место пола.\n" +
+                "• <b>Инкубатор</b> выращивает монстров; ресурс с аукциона даёт атрибут. Огонь, камень и кровь тролля бьют вдвое по классам, слабым к ним.\n" +
+                "• <b>Торговец</b> скупает вещи погибших и продаёт ловушки и сокровища. Сокровища приманивают авантюристов — ставьте ловушки на пути к сундукам.\n" +
+                "• <b>Следующий отряд</b> виден на чертеже заранее — готовьтесь к его слабостям. Каждый третий уровень приходит герой.\n" +
+                "• Напуганные авантюристы бегут и разносят <b>слухи</b>: популярность растёт, приходят сильнее и чаще. Знакомые ловушки и монстров они обходят — переставляйте.\n" +
+                "• Монстры набираются <b>опыта</b> и получают звёзды. Комнаты можно расширять.\n" +
+                "• Наберите нужное число <b>жертв</b> — получите зарплату и аукцион. Три прорыва к менеджеру — и вас уволят.",
+                24, Color.white, TextAnchor.UpperLeft, new Vector2(0.05f, 0.14f), new Vector2(0.95f, 0.86f)).lineSpacing = 1.25f;
+            Btn(h.transform, "Понятно", new Color(0.12f, 0.45f, 0.2f), () => help.SetActive(false), new Vector2(0.4f, 0.03f), new Vector2(0.6f, 0.11f), 26);
+            help.SetActive(false);
+        }
+
+        void ShowMenu(bool on)
+        {
+            menu.SetActive(on);
+            menu.transform.SetAsLastSibling();
+            help.SetActive(false);
+            menuPlayLabel.text = started ? "Продолжить" : "Новая игра";
+            menuRestart.gameObject.SetActive(started);
+            var y = started ? 0.17f : 0.27f; // no gap where "start over" is hidden
+            menuQuit.anchorMin = new Vector2(0.38f, y);
+            menuQuit.anchorMax = new Vector2(0.62f, y + 0.08f);
+            g.SetMenu(on);
+        }
+
+        static void Quit()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
+
+
         // ---------- navigation ----------
 
         void ShowBlueprint()
@@ -473,8 +556,11 @@ namespace Dungeon
 
             if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
             {
-                if (open is Modal.Trader or Modal.Incubator) CloseModal();
+                if (help.activeSelf) help.SetActive(false);
+                else if (menu.activeSelf) { if (started) ShowMenu(false); }
+                else if (open is Modal.Trader or Modal.Incubator) CloseModal();
                 else if (viewing != null) ShowBlueprint();
+                else if (open == Modal.None) ShowMenu(true);
             }
         }
 
