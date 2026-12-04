@@ -585,6 +585,7 @@ namespace Dungeon
 
         public void ClickRoom(Room r, Vector3 local)
         {
+            local.z = 0; // a mouse point comes at the camera's depth, where nothing is drawn
             var card = Selected;
             if (card?.kind == CardKind.Trap) { PlaceTrap(r, local, card); return; }
             if (card == null && r.TrapNear(local, 0.7f) is { } near) { PickUpTrap(r, near); return; }

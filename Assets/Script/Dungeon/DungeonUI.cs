@@ -44,7 +44,11 @@ namespace Dungeon
     public class DungeonUI : MonoBehaviour
     {
         static readonly Vector2 RoomSize = new(0.16f, 0.13f);
-        static readonly Color Cyan = new(0.55f, 0.9f, 1f);
+        static readonly Color Cyan = new(0.55f, 0.9f, 1f);             // ink of the magic blueprint
+        static readonly Color Gold = new(1f, 0.82f, 0.45f);            // titles and headers on stone
+        static readonly Color Parchment = new(0.96f, 0.9f, 0.78f);     // text on buttons
+        static readonly Color StoneTint = new(0.34f, 0.31f, 0.29f);    // brick panels
+        static readonly Color StoneDeep = new(0.22f, 0.2f, 0.19f);     // panels that hold a lot of text
         static readonly Color Gray = new(0.25f, 0.25f, 0.28f);
 
         enum Modal { None, Trader, Incubator, Auction, GameOver }
@@ -55,7 +59,8 @@ namespace Dungeon
         RectTransform canvas, blueprint, roomView, handRow, modal, modalContent, markerLayer;
         RawImage grid;
         Text stats, logText, roomInfo, pauseLabel, pausedBanner, modalTitle, fameText, nextPartyText, toastText, expandLabel;
-        Button modalClose, expandBtn, wrathBtn;
+        Button modalClose, expandBtn, wrathBtn, traderBtn, speedBtn;
+        GameObject pauseOverlay;
         Text wrathLabel;
         GameObject toastPanel;
         float toastUntil, shake;
@@ -157,14 +162,59 @@ namespace Dungeon
             return t;
         }
 
+        // A carved stone block in the button's colour: bevel, rivets, lit on hover, sunk when pressed.
         Button Btn(Transform parent, string s, Color color, Action click, Vector2 min, Vector2 max, int size = 24)
         {
-            var img = Panel(parent, s, color, min, max);
+            var tint = Color.Lerp(color, new Color(0.36f, 0.31f, 0.27f), 0.25f) * 1.75f; // the stone art is mid-grey: lift the colour back
+            tint.a = 1f;
+            var img = Panel(parent, s, tint, min, max);
+            img.sprite = UiArt.Button;
+            img.type = Image.Type.Sliced;
             var b = img.gameObject.AddComponent<Button>();
             b.targetGraphic = img;
+            var cb = b.colors;
+            cb.normalColor = new Color(0.86f, 0.86f, 0.86f);
+            cb.highlightedColor = Color.white;
+            cb.selectedColor = new Color(0.86f, 0.86f, 0.86f);
+            cb.pressedColor = new Color(0.62f, 0.6f, 0.58f);
+            cb.disabledColor = new Color(0.45f, 0.45f, 0.45f, 0.85f);
+            b.colors = cb;
             b.onClick.AddListener(() => click());
-            Label(img.transform, s, size, Color.white, TextAnchor.MiddleCenter, new Vector2(0.03f, 0), new Vector2(0.97f, 1));
+            var label = Label(img.transform, s, size, Parchment, TextAnchor.MiddleCenter, new Vector2(0.06f, 0.04f), new Vector2(0.94f, 0.96f));
+            var sh = label.gameObject.AddComponent<Shadow>();
+            sh.effectColor = new Color(0, 0, 0, 0.85f);
+            sh.effectDistance = new Vector2(2, -2);
             return b;
+        }
+
+        // A panel of dungeon bricks in a bronze frame with corner studs.
+        Image Framed(Transform parent, string name, Color tint, Vector2 min, Vector2 max)
+        {
+            var bg = Panel(parent, name, tint, min, max);
+            bg.sprite = UiArt.Bricks;
+            bg.type = Image.Type.Tiled;
+            bg.pixelsPerUnitMultiplier = 0.5f;
+            var frame = Box(bg.transform, "Frame", Vector2.zero, Vector2.one).gameObject.AddComponent<Image>();
+            frame.sprite = UiArt.Frame;
+            frame.type = Image.Type.Sliced;
+            frame.pixelsPerUnitMultiplier = 0.8f;
+            frame.raycastTarget = false;
+            return bg;
+        }
+
+        // A burning torch on the wall with a soft glow around it.
+        void Torch(Transform parent, Vector2 center, float height)
+        {
+            var glow = Panel(parent, "TorchGlow", new Color(1f, 0.55f, 0.15f, 0.2f), center, center);
+            glow.sprite = UiArt.Glow;
+            glow.raycastTarget = false;
+            glow.rectTransform.sizeDelta = new Vector2(height * 2.4f, height * 2.4f);
+            glow.rectTransform.anchoredPosition = new Vector2(0, height * 0.25f);
+            var t = Panel(parent, "Torch", Color.white, center, center);
+            t.sprite = UiArt.Torch[0];
+            t.raycastTarget = false;
+            t.rectTransform.sizeDelta = new Vector2(height / 2f, height);
+            t.gameObject.AddComponent<TorchFlicker>().glow = glow;
         }
 
         // Colour of the name stripe on top of a room box.
@@ -258,13 +308,15 @@ namespace Dungeon
 
         void BuildTopBar()
         {
-            var bar = Panel(canvas, "TopBar", new Color(0.02f, 0.04f, 0.09f, 0.97f), new Vector2(0, 0.94f), Vector2.one).transform;
-            stats = Label(bar, "", 17, Color.white, TextAnchor.MiddleLeft, new Vector2(0.006f, 0), new Vector2(0.555f, 1));
-            topSpeedLabel = Btn(bar, $"×{GameSettings.Speed}", new Color(0.2f, 0.3f, 0.3f), CycleSpeed, new Vector2(0.56f, 0.1f), new Vector2(0.6f, 0.9f), 20).GetComponentInChildren<Text>();
+            var bar = Framed(canvas, "TopBar", StoneTint, new Vector2(0, 0.94f), Vector2.one).transform;
+            stats = Label(bar, "", 17, Parchment, TextAnchor.MiddleLeft, new Vector2(0.012f, 0), new Vector2(0.555f, 1));
+            stats.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.9f);
+            speedBtn = Btn(bar, $"×{GameSettings.Speed}", new Color(0.3f, 0.32f, 0.36f), CycleSpeed, new Vector2(0.56f, 0.1f), new Vector2(0.6f, 0.9f), 20);
+            topSpeedLabel = speedBtn.GetComponentInChildren<Text>();
             Btn(bar, "Меню", new Color(0.25f, 0.25f, 0.3f), () => ShowMenu(true), new Vector2(0.605f, 0.1f), new Vector2(0.665f, 0.9f), 20);
-            Btn(bar, "Торговец", new Color(0.45f, 0.33f, 0.08f), () => OpenModal(Modal.Trader), new Vector2(0.67f, 0.1f), new Vector2(0.77f, 0.9f));
-            Btn(bar, "Инкубатор", new Color(0.12f, 0.38f, 0.18f), () => OpenModal(Modal.Incubator), new Vector2(0.78f, 0.1f), new Vector2(0.88f, 0.9f));
-            pauseLabel = Btn(bar, "Пауза", new Color(0.2f, 0.25f, 0.45f), g.TogglePause, new Vector2(0.89f, 0.1f), new Vector2(0.99f, 0.9f)).GetComponentInChildren<Text>();
+            traderBtn = Btn(bar, "Торговец", new Color(0.45f, 0.3f, 0.12f), () => OpenModal(Modal.Trader), new Vector2(0.67f, 0.1f), new Vector2(0.77f, 0.9f));
+            Btn(bar, "Инкубатор", new Color(0.2f, 0.36f, 0.18f), () => OpenModal(Modal.Incubator), new Vector2(0.78f, 0.1f), new Vector2(0.88f, 0.9f));
+            pauseLabel = Btn(bar, "Пауза", new Color(0.25f, 0.27f, 0.42f), TogglePause, new Vector2(0.89f, 0.1f), new Vector2(0.99f, 0.9f)).GetComponentInChildren<Text>();
         }
 
         void BuildBlueprint()
@@ -322,14 +374,17 @@ namespace Dungeon
                 roomWidgets.Add((r, outline, label, bg.gameObject.AddComponent<CanvasGroup>()));
             }
             markerLayer = Box(blueprint, "Markers", Vector2.zero, Vector2.one);
+            Torch(blueprint, new Vector2(0.285f, 0.955f), 44);
+            Torch(blueprint, new Vector2(0.715f, 0.955f), 44);
 
             // Who comes next: lets the player prepare the right monsters and traps.
-            var next = Panel(blueprint, "NextParty", new Color(0.02f, 0.06f, 0.14f, 0.92f), new Vector2(0.065f, 0.015f), new Vector2(0.29f, 0.2f));
+            var next = Framed(blueprint, "NextParty", StoneDeep, new Vector2(0.065f, 0.015f), new Vector2(0.29f, 0.2f));
             next.raycastTarget = false;
-            var no = next.gameObject.AddComponent<Outline>();
-            no.effectColor = new Color(1f, 0.4f, 0.3f, 0.8f);
-            no.effectDistance = new Vector2(2, -2);
-            nextPartyText = Label(next.transform, "", 15, Color.white, TextAnchor.UpperLeft, new Vector2(0.04f, 0.04f), new Vector2(0.96f, 0.96f));
+            nextPartyText = Label(next.transform, "", 15, Parchment, TextAnchor.UpperLeft, new Vector2(0.06f, 0.08f), new Vector2(0.95f, 0.92f));
+            var bf = Box(blueprint, "BlueprintFrame", Vector2.zero, Vector2.one).gameObject.AddComponent<Image>();
+            bf.sprite = UiArt.Frame;
+            bf.type = Image.Type.Sliced;
+            bf.raycastTarget = false;
         }
 
         public void RebuildTunnels()
@@ -351,9 +406,9 @@ namespace Dungeon
         void BuildRoomView()
         {
             roomView = Box(canvas, "RoomView", new Vector2(0, 0.14f), new Vector2(1, 0.94f));
-            var info = Panel(roomView, "Info", new Color(0, 0, 0, 0.65f), new Vector2(0.005f, 0.5f), new Vector2(0.3f, 0.99f));
-            Btn(info.transform, "← К чертежу", new Color(0.1f, 0.3f, 0.5f), ShowBlueprint, new Vector2(0.04f, 0.86f), new Vector2(0.6f, 0.97f), 22);
-            roomInfo = Label(info.transform, "", 18, Color.white, TextAnchor.UpperLeft, new Vector2(0.04f, 0.02f), new Vector2(0.96f, 0.84f));
+            var info = Framed(roomView, "Info", new Color(0.22f, 0.2f, 0.19f, 0.9f), new Vector2(0.005f, 0.5f), new Vector2(0.3f, 0.99f));
+            Btn(info.transform, "← К чертежу", new Color(0.22f, 0.3f, 0.42f), ShowBlueprint, new Vector2(0.05f, 0.85f), new Vector2(0.62f, 0.96f), 22);
+            roomInfo = Label(info.transform, "", 18, Parchment, TextAnchor.UpperLeft, new Vector2(0.06f, 0.04f), new Vector2(0.95f, 0.83f));
             expandBtn = Btn(roomView, "", new Color(0.2f, 0.35f, 0.25f), () => g.Expand(viewing), new Vector2(0.005f, 0.43f), new Vector2(0.3f, 0.49f), 18);
             expandLabel = expandBtn.GetComponentInChildren<Text>();
             wrathBtn = Btn(roomView, "", new Color(0.55f, 0.1f, 0.1f), () => g.BossWrath(viewing), new Vector2(0.005f, 0.36f), new Vector2(0.3f, 0.42f), 18);
@@ -364,39 +419,41 @@ namespace Dungeon
 
         void BuildHand()
         {
-            var bar = Panel(canvas, "Hand", new Color(0.03f, 0.03f, 0.05f, 0.97f), Vector2.zero, new Vector2(0.72f, 0.14f));
+            var bar = Framed(canvas, "Hand", StoneTint, Vector2.zero, new Vector2(0.72f, 0.14f));
             handRow = Box(bar.transform, "Cards", Vector2.zero, Vector2.one);
             var hl = handRow.gameObject.AddComponent<HorizontalLayoutGroup>();
             hl.spacing = 5;
-            hl.padding = new RectOffset(8, 8, 8, 8);
+            hl.padding = new RectOffset(18, 18, 16, 16);
             hl.childControlWidth = hl.childControlHeight = true;
             hl.childForceExpandWidth = false;
             hl.childForceExpandHeight = true;
             hl.childAlignment = TextAnchor.MiddleLeft;
 
-            var logBg = Panel(canvas, "Log", new Color(0.02f, 0.02f, 0.04f, 0.97f), new Vector2(0.72f, 0), new Vector2(1, 0.14f));
-            logText = Label(logBg.transform, "", 14, new Color(0.85f, 0.9f, 1f), TextAnchor.LowerLeft, new Vector2(0.02f, 0.03f), new Vector2(0.98f, 0.97f));
-            pausedBanner = Label(canvas, "ПАУЗА", 90, new Color(1, 1, 1, 0.85f), TextAnchor.MiddleCenter, new Vector2(0.3f, 0.4f), new Vector2(0.7f, 0.6f));
-            var toast = Panel(canvas, "Toast", new Color(0.05f, 0.04f, 0.02f, 0.9f), new Vector2(0.27f, 0.886f), new Vector2(0.73f, 0.94f));
+            var logBg = Framed(canvas, "Log", StoneDeep, new Vector2(0.72f, 0), new Vector2(1, 0.14f));
+            logText = Label(logBg.transform, "", 14, Parchment, TextAnchor.LowerLeft, new Vector2(0.05f, 0.1f), new Vector2(0.96f, 0.92f));
+
+            // While paused only the incubator works: this veil swallows every click below the top bar.
+            var veil = Panel(canvas, "PauseOverlay", new Color(0.02f, 0.01f, 0.01f, 0.8f), Vector2.zero, new Vector2(1, 0.94f));
+            pauseOverlay = veil.gameObject;
+            pausedBanner = Label(veil.transform, "ПАУЗА\n<size=26>Подземелье замерло. Можно только заготовить монстров в Инкубаторе.</size>", 96, Gold, TextAnchor.MiddleCenter, new Vector2(0.15f, 0.35f), new Vector2(0.85f, 0.65f));
+            pausedBanner.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(3, -3);
+            pauseOverlay.SetActive(false);
+            var toast = Framed(canvas, "Toast", new Color(0.42f, 0.33f, 0.22f, 0.97f), new Vector2(0.27f, 0.882f), new Vector2(0.73f, 0.942f));
             toast.raycastTarget = false;
-            var to = toast.gameObject.AddComponent<Outline>();
-            to.effectColor = new Color(1f, 0.85f, 0.3f);
-            to.effectDistance = new Vector2(2, -2);
-            toastText = Label(toast.transform, "", 19, new Color(1f, 0.92f, 0.6f), TextAnchor.MiddleCenter, new Vector2(0.02f, 0), new Vector2(0.98f, 1));
+            toastText = Label(toast.transform, "", 19, new Color(1f, 0.92f, 0.6f), TextAnchor.MiddleCenter, new Vector2(0.04f, 0.08f), new Vector2(0.96f, 0.92f));
+            toastText.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.9f);
             toastPanel = toast.gameObject;
         }
 
         void BuildModal()
         {
-            var m = Panel(canvas, "Modal", new Color(0.03f, 0.06f, 0.12f, 0.98f), new Vector2(0.18f, 0.08f), new Vector2(0.82f, 0.92f));
+            var m = Framed(canvas, "Modal", StoneDeep, new Vector2(0.18f, 0.08f), new Vector2(0.82f, 0.92f));
             modal = m.rectTransform;
-            var o = m.gameObject.AddComponent<Outline>();
-            o.effectColor = Cyan;
-            o.effectDistance = new Vector2(3, -3);
-            modalTitle = Label(modal, "", 34, Cyan, TextAnchor.MiddleCenter, new Vector2(0.02f, 0.92f), new Vector2(0.8f, 0.99f));
+            modalTitle = Label(modal, "", 34, Gold, TextAnchor.MiddleCenter, new Vector2(0.02f, 0.92f), new Vector2(0.8f, 0.99f));
             modalClose = Btn(modal, "Закрыть", new Color(0.35f, 0.1f, 0.1f), CloseModal, new Vector2(0.82f, 0.93f), new Vector2(0.98f, 0.99f), 22);
 
-            var view = Box(modal, "Viewport", new Vector2(0.02f, 0.02f), new Vector2(0.98f, 0.91f));
+            modalTitle.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(2, -2);
+            var view = Box(modal, "Viewport", new Vector2(0.025f, 0.03f), new Vector2(0.975f, 0.91f));
             view.gameObject.AddComponent<RectMask2D>();
             view.gameObject.AddComponent<Image>().color = Color.clear; // something for the scroll wheel to hit
             modalContent = Box(view, "Content", new Vector2(0, 1), Vector2.one);
@@ -432,21 +489,23 @@ namespace Dungeon
 
         void BuildMenu()
         {
-            var bg = Panel(canvas, "Menu", new Color(0.03f, 0.09f, 0.2f, 1f), Vector2.zero, Vector2.one);
+            var bg = Panel(canvas, "Menu", new Color(0.42f, 0.36f, 0.33f, 1f), Vector2.zero, Vector2.one);
+            bg.sprite = UiArt.Bricks;
+            bg.type = Image.Type.Tiled;
+            bg.pixelsPerUnitMultiplier = 0.35f;
             menu = bg.gameObject;
-            var grid2 = Box(bg.transform, "Grid", Vector2.zero, Vector2.one).gameObject.AddComponent<RawImage>();
-            grid2.texture = GridTexture();
-            grid2.uvRect = new Rect(0, 0, 1920 / 80f, 1080 / 80f);
-            grid2.raycastTarget = false;
+            Torch(bg.transform, new Vector2(0.27f, 0.45f), 120);
+            Torch(bg.transform, new Vector2(0.73f, 0.45f), 120);
             var vignette = Box(bg.transform, "Vignette", Vector2.zero, Vector2.one).gameObject.AddComponent<RawImage>();
             vignette.texture = VignetteTexture();
             vignette.raycastTarget = false;
 
-            var title = Label(bg.transform, "МЕНЕДЖЕР ПОДЗЕМЕЛЬЯ", 84, Cyan, TextAnchor.MiddleCenter, new Vector2(0.1f, 0.74f), new Vector2(0.9f, 0.9f));
+            var title = Label(bg.transform, "МЕНЕДЖЕР ПОДЗЕМЕЛЬЯ", 84, Gold, TextAnchor.MiddleCenter, new Vector2(0.1f, 0.74f), new Vector2(0.9f, 0.9f));
             title.fontStyle = FontStyle.Bold;
-            title.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.8f);
+            title.gameObject.AddComponent<Outline>().effectColor = new Color(0.15f, 0.06f, 0.02f, 1f);
+            title.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(5, -5);
             Label(bg.transform, "Расставляйте монстров и ловушки, приманивайте авантюристов сокровищами\nи приносите их в жертву боссу. Не дайте им добраться до вашего кабинета!", 24,
-                new Color(0.75f, 0.9f, 1f, 0.9f), TextAnchor.MiddleCenter, new Vector2(0.1f, 0.64f), new Vector2(0.9f, 0.74f));
+                Parchment, TextAnchor.MiddleCenter, new Vector2(0.1f, 0.64f), new Vector2(0.9f, 0.74f)).gameObject.AddComponent<Shadow>().effectDistance = new Vector2(2, -2);
 
             var green = new Color(0.12f, 0.45f, 0.2f);
             MenuButton("Продолжить", green, () => ShowMenu(false), () => started);
@@ -463,11 +522,11 @@ namespace Dungeon
                 StartTutorial();
                 ShowMenu(false);
             }, () => !started);
-            MenuButton("Как играть", new Color(0.15f, 0.3f, 0.5f), () => help.SetActive(true), () => true);
-            MenuButton("Настройки", new Color(0.25f, 0.27f, 0.35f), () => settingsPanel.SetActive(true), () => true);
+            MenuButton("Как играть", new Color(0.22f, 0.3f, 0.42f), () => help.SetActive(true), () => true);
+            MenuButton("Настройки", new Color(0.3f, 0.32f, 0.36f), () => settingsPanel.SetActive(true), () => true);
             MenuButton("Начать заново", new Color(0.45f, 0.3f, 0.1f), () => { SaveSystem.Delete(); g.Restart(); }, () => started);
             MenuButton("Выход", new Color(0.42f, 0.12f, 0.12f), Quit, () => true);
-            Label(bg.transform, "Игра сохраняется сама: в начале уровня, раз в минуту и при выходе в меню", 18, new Color(1, 1, 1, 0.45f), TextAnchor.MiddleCenter, new Vector2(0.2f, 0.03f), new Vector2(0.8f, 0.08f));
+            Label(bg.transform, "Игра сохраняется сама: в начале уровня, раз в минуту и при выходе в меню", 18, new Color(0.96f, 0.9f, 0.78f, 0.6f), TextAnchor.MiddleCenter, new Vector2(0.2f, 0.03f), new Vector2(0.8f, 0.08f));
 
             BuildHelp(bg.transform);
             BuildSettings(bg.transform);
@@ -475,12 +534,9 @@ namespace Dungeon
 
         void BuildHelp(Transform parent)
         {
-            var h = Panel(parent, "Help", new Color(0.02f, 0.05f, 0.11f, 0.98f), new Vector2(0.15f, 0.08f), new Vector2(0.85f, 0.92f));
+            var h = Framed(parent, "Help", StoneDeep, new Vector2(0.15f, 0.08f), new Vector2(0.85f, 0.92f));
             help = h.gameObject;
-            var ho = help.AddComponent<Outline>();
-            ho.effectColor = Cyan;
-            ho.effectDistance = new Vector2(3, -3);
-            Label(h.transform, "Как играть", 40, Cyan, TextAnchor.MiddleCenter, new Vector2(0.05f, 0.88f), new Vector2(0.95f, 0.98f)).fontStyle = FontStyle.Bold;
+            Label(h.transform, "Как играть", 40, Gold, TextAnchor.MiddleCenter, new Vector2(0.05f, 0.88f), new Vector2(0.95f, 0.98f)).fontStyle = FontStyle.Bold;
             Label(h.transform,
                 "• <b>Чертёж</b> показывает подземелье: красные точки — авантюристы, зелёные — ваши монстры. Нажмите на комнату, чтобы войти. Тусклые комнаты можно пристроить за деньги.\n" +
                 "• <b>Карты</b> внизу: выберите карту и нажмите на светящуюся ячейку. Монстров — в комнаты монстров, сокровища — в сокровищницы, ловушки — в любое место пола.\n" +
@@ -489,20 +545,17 @@ namespace Dungeon
                 "• <b>Следующий отряд</b> виден на чертеже заранее. Каждый третий уровень приходит герой. Раз за уровень можно обрушить <b>гнев босса</b> на комнату.\n" +
                 "• Напуганные авантюристы бегут и разносят <b>слухи</b>: популярность растёт, приходят сильнее и чаще. Знакомые ловушки и монстров они обходят — переставляйте.\n" +
                 "• Наберите нужное число <b>жертв</b> — получите зарплату и аукцион. Три прорыва к менеджеру — и вас уволят.",
-                22, Color.white, TextAnchor.UpperLeft, new Vector2(0.05f, 0.14f), new Vector2(0.95f, 0.86f)).lineSpacing = 1.2f;
+                22, Parchment, TextAnchor.UpperLeft, new Vector2(0.06f, 0.14f), new Vector2(0.94f, 0.86f)).lineSpacing = 1.2f;
             Btn(h.transform, "Понятно", new Color(0.12f, 0.45f, 0.2f), () => help.SetActive(false), new Vector2(0.4f, 0.03f), new Vector2(0.6f, 0.11f), 26);
             help.SetActive(false);
         }
 
         void BuildSettings(Transform parent)
         {
-            var p = Panel(parent, "Settings", new Color(0.02f, 0.05f, 0.11f, 0.98f), new Vector2(0.3f, 0.2f), new Vector2(0.7f, 0.8f));
+            var p = Framed(parent, "Settings", StoneDeep, new Vector2(0.3f, 0.2f), new Vector2(0.7f, 0.8f));
             settingsPanel = p.gameObject;
-            var o = settingsPanel.AddComponent<Outline>();
-            o.effectColor = Cyan;
-            o.effectDistance = new Vector2(3, -3);
-            Label(p.transform, "Настройки", 40, Cyan, TextAnchor.MiddleCenter, new Vector2(0.05f, 0.84f), new Vector2(0.95f, 0.97f)).fontStyle = FontStyle.Bold;
-            var c = new Color(0.15f, 0.25f, 0.4f);
+            Label(p.transform, "Настройки", 40, Gold, TextAnchor.MiddleCenter, new Vector2(0.05f, 0.84f), new Vector2(0.95f, 0.97f)).fontStyle = FontStyle.Bold;
+            var c = new Color(0.3f, 0.32f, 0.36f);
             volumeLabel = Btn(p.transform, "", c, () => { GameSettings.Volume = GameSettings.Next(GameSettings.Volume); RefreshSettings(); }, new Vector2(0.1f, 0.66f), new Vector2(0.9f, 0.78f), 26).GetComponentInChildren<Text>();
             musicLabel = Btn(p.transform, "", c, () => { GameSettings.MusicVolume = GameSettings.Next(GameSettings.MusicVolume); RefreshSettings(); }, new Vector2(0.1f, 0.51f), new Vector2(0.9f, 0.63f), 26).GetComponentInChildren<Text>();
             speedLabel = Btn(p.transform, "", c, CycleSpeed, new Vector2(0.1f, 0.36f), new Vector2(0.9f, 0.48f), 26).GetComponentInChildren<Text>();
@@ -635,6 +688,7 @@ namespace Dungeon
         void OpenModal(Modal m)
         {
             if (g.inAuction || g.gameOver) return;
+            if (g.paused && m != Modal.Incubator) return;
             open = open == m ? Modal.None : m;
             modal.gameObject.SetActive(open != Modal.None);
             modalClose.gameObject.SetActive(true);
@@ -663,6 +717,13 @@ namespace Dungeon
             RebuildModal();
         }
 
+        // Pausing shuts the trader; the incubator stays open for planning.
+        void TogglePause()
+        {
+            g.TogglePause();
+            if (g.paused && open == Modal.Trader) CloseModal();
+        }
+
         // ---------- per-frame ----------
 
         void Refresh()
@@ -677,7 +738,8 @@ namespace Dungeon
             stats.text = $"Монеты: <color=#ffd84a>{g.money}</color>  Жертвы: {g.kills}/{g.Goal}  Ур. {g.level}  Популярность: {g.popularity:0}  " +
                          $"Интерес: {g.Interest:0.#}  Слухи: {g.rumors.Count}  Жизни: {g.lives}  Пленники: {g.prisoners.Count}/{DungeonGame.PrisonMax}  Добыча: {g.loot.Count}  Отряд через: {Mathf.Max(0, g.spawnTimer):0} с";
             pauseLabel.text = g.paused ? "Продолжить" : "Пауза";
-            pausedBanner.enabled = g.paused && open == Modal.None;
+            pauseOverlay.SetActive(g.paused);
+            traderBtn.interactable = speedBtn.interactable = !g.paused;
             logText.text = string.Join("\n", g.log);
             UpdateTutorial();
             var toastOn = Time.unscaledTime < toastUntil;
@@ -688,6 +750,7 @@ namespace Dungeon
             else UpdateRoomView();
             if (open == Modal.Incubator) UpdateIncubRows();
 
+            if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame && !menu.activeSelf && !g.inAuction && !g.gameOver) TogglePause();
             if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
             {
                 if (help.activeSelf) help.SetActive(false);
@@ -906,7 +969,12 @@ namespace Dungeon
             return rt;
         }
 
-        void Header(string s) => Label(Row(42), s, 24, Cyan, TextAnchor.LowerLeft, Vector2.zero, Vector2.one);
+        void Header(string s)
+        {
+            var row = Row(46);
+            Label(row, s, 24, Gold, TextAnchor.LowerLeft, Vector2.zero, new Vector2(1, 0.92f)).gameObject.AddComponent<Shadow>();
+            Panel(row, "Rule", new Color(0.72f, 0.5f, 0.24f, 0.7f), Vector2.zero, new Vector2(1, 0.04f)).raycastTarget = false; // bronze rule under the header
+        }
 
         void TextRow(string s, float h = 34) => Label(Row(h), s, 19, Color.white, TextAnchor.MiddleLeft, Vector2.zero, Vector2.one);
 
@@ -938,11 +1006,8 @@ namespace Dungeon
 
         RectTransform Card(RectTransform cell, Color accent)
         {
-            var bg = Panel(cell, "Card", new Color(0.07f, 0.11f, 0.2f), Vector2.zero, Vector2.one);
-            var o = bg.gameObject.AddComponent<Outline>();
-            o.effectColor = accent;
-            o.effectDistance = new Vector2(2, -2);
-            Panel(bg.transform, "Accent", accent, new Vector2(0, 0.95f), Vector2.one).raycastTarget = false;
+            var bg = Framed(cell, "Card", new Color(0.27f, 0.25f, 0.24f), Vector2.zero, Vector2.one);
+            Panel(bg.transform, "Accent", accent, new Vector2(0.06f, 0.9f), new Vector2(0.94f, 0.93f)).raycastTarget = false; // a coloured enamel strip
             return bg.rectTransform;
         }
 
