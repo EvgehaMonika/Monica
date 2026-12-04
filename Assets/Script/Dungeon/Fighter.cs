@@ -44,17 +44,23 @@ namespace Dungeon
             body.color = this.tint = tint;
             anim = b.AddComponent<Anim>();
             anim.Init(folder, ranged, cooldown);
-            headY = SpriteLib.FrameUnits * scale * 0.62f;
+            headY = SpriteLib.FrameUnits * scale * SpriteLib.TopOf(folder) + 0.16f; // just clear of the head
             SpriteLib.AddShadow(transform, new Vector3(0, 0.06f), 0.55f * scale);
-            AddBar(new Color(0.2f, 0.9f, 0.2f), () => hp / maxHp);
+            AddBar(new Color(0.35f, 0.85f, 0.3f), () => hp / maxHp);
         }
+
+        const float BarH = 0.12f;
 
         // Bars stack upwards over the head in the order they are added.
         protected void AddBar(Color color, Func<float> value)
         {
-            var y = headY + bars.Count * 0.13f;
-            SpriteLib.Shape(transform, SpriteLib.Square, Color.black, new Vector3(0, y), new Vector2(1.04f, 0.12f), 3000);
-            var fill = SpriteLib.Shape(transform, SpriteLib.Square, color, new Vector3(0, y), new Vector2(1f, 0.08f), 3001);
+            // a dark rim, a blood-red track for what is lost, the fill with a pale glint on top; all see-through
+            var y = headY + bars.Count * 0.2f;
+            SpriteLib.Shape(transform, SpriteLib.Square, new Color(0.04f, 0.02f, 0.03f, 0.55f), new Vector3(0, y), new Vector2(1.1f, BarH + 0.08f), 3000);
+            SpriteLib.Shape(transform, SpriteLib.Square, new Color(0.35f, 0.04f, 0.05f, 0.45f), new Vector3(0, y), new Vector2(1f, BarH), 3001);
+            color.a = 0.75f;
+            var fill = SpriteLib.Shape(transform, SpriteLib.Square, color, new Vector3(0, y), new Vector2(1f, BarH), 3002);
+            SpriteLib.Shape(fill.transform, SpriteLib.Square, new Color(1f, 1f, 1f, 0.3f), new Vector3(0, 0.33f), new Vector2(1f, 0.34f), 3003);
             bars.Add((fill.transform, value));
         }
 
@@ -65,7 +71,7 @@ namespace Dungeon
             foreach (var (fill, value) in bars)
             {
                 var v = Mathf.Clamp01(value());
-                fill.localScale = new Vector3(v, 0.08f, 1);
+                fill.localScale = new Vector3(v, BarH, 1);
                 fill.localPosition = new Vector3(-0.5f + v / 2f, fill.localPosition.y);
             }
         }

@@ -490,6 +490,7 @@ namespace Dungeon
             var stolen = money / 4;
             money -= stolen;
             stolenThisLevel += stolen;
+            ManagerNpc.Flinch();
             Log($"<color=#ff6060>Отряд ворвался в кабинет менеджера и украл {stolen} мон.! Осталось жизней: {lives}</color>");
             foreach (var a in adv) Escape(a, "добрался до менеджера");
             Summary(p, $"прорвался к менеджеру и украл {stolen} мон.");

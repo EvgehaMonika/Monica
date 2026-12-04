@@ -72,7 +72,8 @@ namespace Dungeon
         bool introPending;
         GameObject intro;
         Text introText;
-        Image introLaplace, introAura;
+        Image introLaplace, introAura, introHero;
+        Sprite[] heroFrames;
         Sprite[] laplaceFrames;
         (string text, bool laplace)[] introLines;
         int introStep;
@@ -1013,14 +1014,20 @@ namespace Dungeon
             var vignette = Box(intro.transform, "Vignette", Vector2.zero, Vector2.one).gameObject.AddComponent<RawImage>();
             vignette.texture = VignetteTexture(1f);
             vignette.raycastTarget = false;
-            Torch(intro.transform, new Vector2(0.9f, 0.55f), 120);
+            var candle = Panel(intro.transform, "Candle", new Color(1f, 0.55f, 0.15f, 0.25f), new Vector2(0.78f, 0.12f), new Vector2(1f, 0.8f));
+            candle.sprite = UiArt.Glow;
+            candle.raycastTarget = false;
+            introHero = Panel(intro.transform, "Hero", Color.white, new Vector2(0.8f, 0.2f), new Vector2(0.98f, 0.66f));
+            introHero.preserveAspect = true;
+            introHero.raycastTarget = false;
+            heroFrames = SpriteLib.Clip("Hero", "Idle");
             introAura = Panel(intro.transform, "Aura", new Color(0.5f, 0.2f, 0.9f, 0.35f), new Vector2(0.02f, 0.12f), new Vector2(0.44f, 0.94f));
             introAura.sprite = UiArt.Glow;
             introAura.raycastTarget = false;
             introLaplace = Panel(intro.transform, "Laplace", new Color(1f, 1f, 1f, 0f), new Vector2(0.06f, 0.18f), new Vector2(0.4f, 0.88f));
             introLaplace.preserveAspect = true;
             laplaceFrames = SpriteLib.Clip("Laplace", "Idle");
-            introText = Label(intro.transform, "", 30, Parchment, TextAnchor.MiddleLeft, new Vector2(0.44f, 0.25f), new Vector2(0.84f, 0.8f));
+            introText = Label(intro.transform, "", 30, Parchment, TextAnchor.MiddleLeft, new Vector2(0.42f, 0.25f), new Vector2(0.79f, 0.8f));
             introText.lineSpacing = 1.15f;
             Label(intro.transform, "щёлкните или нажмите пробел", 18, new Color(0.6f, 0.55f, 0.5f), TextAnchor.MiddleCenter, new Vector2(0.3f, 0.06f), new Vector2(0.7f, 0.11f));
             Btn(intro.transform, "Пропустить", StoneTint, EndIntro, new Vector2(0.84f, 0.04f), new Vector2(0.97f, 0.11f), 20);
@@ -1041,6 +1048,8 @@ namespace Dungeon
             introLaplace.color = c;
             introAura.color = new Color(0.5f, 0.2f, 0.9f, 0.35f * c.a);
             Animate(introLaplace, laplaceFrames);
+            Animate(introHero, heroFrames);
+            introHero.rectTransform.localScale = new Vector3(introStep >= 2 ? -1f : 1f, 1f, 1f); // turns to the visitor
             var kb = Keyboard.current;
             var next = (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame) ||
                        (kb != null && (kb.spaceKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame));

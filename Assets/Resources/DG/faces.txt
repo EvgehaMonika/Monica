@@ -4,6 +4,7 @@ Gorgon_1;7;0;25;32
 Gorgon_2;12;0;24;32
 Gorgon_3;9;0;24;32
 Green_Slime;14;0;18;12
+Hero;16;0;16;26
 Karasu_tengu;9;0;30;33
 Kitsune;9;0;20;30
 Knight_1;5;0;16;24

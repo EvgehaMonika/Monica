@@ -34,6 +34,28 @@ namespace Dungeon
 
         static Dictionary<string, RectInt> faceBoxes;
 
+        static void LoadBoxes()
+        {
+            if (faceBoxes != null) return;
+            faceBoxes = new Dictionary<string, RectInt>();
+            var txt = Resources.Load<TextAsset>("DG/faces");
+            if (!txt) return;
+            foreach (var line in txt.text.Split('\n'))
+            {
+                var p = line.Trim().Split(';');
+                if (p.Length == 5) faceBoxes[p[0]] = new RectInt(int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3]), int.Parse(p[4]));
+            }
+        }
+
+        // How high the character's head reaches inside its frame, 0..1 (its idle animation's top).
+        public static float TopOf(string folder)
+        {
+            LoadBoxes();
+            var frames = Clip(folder, "Idle", "Idle_2", "Walk");
+            if (frames == null || !faceBoxes.TryGetValue(folder, out var b)) return 0.75f;
+            return (b.y + b.height) / frames[0].rect.height;
+        }
+
         // The idle animation cropped to a square around the head (whole body for small ones like slimes),
         // for card and speech portraits. Boxes come from Resources/DG/faces.txt, made by Tools/FaceBoxes.cs.
         public static Sprite[] Face(string folder)
@@ -42,17 +64,7 @@ namespace Dungeon
             if (clips.TryGetValue(key, out var cached) && cached[0]) return cached;
             var frames = Clip(folder, "Idle", "Idle_2", "Walk");
             if (frames == null) return null;
-            if (faceBoxes == null)
-            {
-                faceBoxes = new Dictionary<string, RectInt>();
-                var txt = Resources.Load<TextAsset>("DG/faces");
-                if (txt)
-                    foreach (var line in txt.text.Split('\n'))
-                    {
-                        var p = line.Trim().Split(';');
-                        if (p.Length == 5) faceBoxes[p[0]] = new RectInt(int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3]), int.Parse(p[4]));
-                    }
-            }
+            LoadBoxes();
             if (!faceBoxes.TryGetValue(folder, out var b)) return frames;
             var h = (int)frames[0].rect.height;
             var side = Mathf.Clamp(Mathf.RoundToInt(Mathf.Max(b.width * 0.8f, b.height * 0.5f)), 10, h);
