@@ -57,11 +57,11 @@ namespace Dungeon
         Vector3[] Cells => type switch
         {
             RoomType.Monster or RoomType.Boss => MonsterCells,
-            RoomType.Treasure or RoomType.Vault => TreasureCells,
+            RoomType.Treasure => TreasureCells,
             _ => new Vector3[0],
         };
 
-        int BaseCells => type switch { RoomType.Monster or RoomType.Boss => 6, RoomType.Treasure => 3, RoomType.Vault => 5, _ => 0 };
+        int BaseCells => type switch { RoomType.Monster or RoomType.Boss => 6, RoomType.Treasure => 3, _ => 0 };
         public bool CanExpand => slots.Length < Cells.Length;
         public int ExpandCost => 80 + 60 * (slots.Length - BaseCells);
 
@@ -71,7 +71,7 @@ namespace Dungeon
         {
             CardKind.Monster => type is RoomType.Monster or RoomType.Boss,
             CardKind.Trap => true,
-            _ => type is RoomType.Treasure or RoomType.Vault,
+            _ => type == RoomType.Treasure,
         };
 
         public string TypeName => type switch
@@ -79,8 +79,8 @@ namespace Dungeon
             RoomType.Entrance => "вход",
             RoomType.Monster => "комната монстров",
             RoomType.Treasure => "сокровищница",
-            RoomType.Boss => "приёмная — последний рубеж стражи",
-            _ => "кабинет: главные сокровища и пульт управления",
+            RoomType.Boss => "приёмная: врата Лапласа, последний рубеж",
+            _ => "кабинет менеджера и пульт управления",
         };
 
         public void Build(int bg)
@@ -91,7 +91,8 @@ namespace Dungeon
             back.transform.SetParent(arena, false);
             back.sprite = SpriteLib.Background(bg);
             back.sortingOrder = -5000;
-            if (type == RoomType.Vault) ManagerNpc.Spawn(arena);
+            if (type == RoomType.Vault) { Decor.FurnishOffice(arena); ManagerNpc.Spawn(arena); }
+            if (type == RoomType.Boss) LaplaceGate.Spawn(arena);
 
             slots = new Vector3[BaseCells];
             System.Array.Copy(Cells, slots, BaseCells);
@@ -335,7 +336,7 @@ namespace Dungeon
         {
             var go = new GameObject("Manager");
             go.transform.SetParent(arena, false);
-            go.transform.localPosition = new Vector3(0f, -1.2f); // at the back, between the upper chests
+            go.transform.localPosition = new Vector3(0f, -1.2f); // behind the desk
             var body = new GameObject("Body");
             body.transform.SetParent(go.transform, false);
             body.transform.localScale = Vector3.one * 2f;

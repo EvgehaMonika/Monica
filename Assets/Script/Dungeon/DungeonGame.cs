@@ -63,11 +63,15 @@ namespace Dungeon
         public float deadline;                                 // Laplace's patience for this level, seconds
         public float darkCd, summonCd, caveCd;                 // control point cooldowns
         public float DeadlineFor(int lvl) => 240f + 30f * lvl;
-        public Room Vault => rooms.Find(r => r.type == RoomType.Vault);
-        public int VaultCount { get { var v = Vault; return v != null ? v.Count(v.treasures) : 0; } }
-        public float CdMul => Mathf.Max(0.5f, 1f - 0.1f * VaultCount); // the vault's gold speeds up the control point
+        // Chests standing anywhere in the dungeon feed Laplace's magic: traps, monsters and the control point (up to 6).
+        public int ChestCount { get { var n = 0; foreach (var r in rooms) n += r.Count(r.treasures); return n; } }
+        public int ChestPower => Mathf.Min(6, ChestCount);
+        public float CdMul => Mathf.Max(0.5f, 1f - 0.08f * ChestPower);
+        public float gateWardUntil;                            // after a blow the gate's magic holds for 30 s
+        public bool GateWarded => Time.time < gateWardUntil;
+        public int gateHits;                                   // blows on the gate today
         // A soul that died greedy, holding a chest or among the treasure, weighs double on Laplace's scales.
-        public static int SoulWorth(Adventurer a) => Worth(a.cls, a.level) * (a.carried.Count > 0 || a.room != null && a.room.type is RoomType.Treasure or RoomType.Vault ? 2 : 1);
+        public static int SoulWorth(Adventurer a) => Worth(a.cls, a.level) * (a.carried.Count > 0 || a.room != null && a.room.type == RoomType.Treasure ? 2 : 1);
         public static int PrisonMax => 3 + Meta.Level("prison");
         bool bossPartyPending;
         public readonly List<(string title, string desc, Action apply)> rewards = new(); // pick one after a level
@@ -105,7 +109,7 @@ namespace Dungeon
             "traps" => $"убить ловушками {orderNeed} авантюристов",
             "prison" => $"поймать в темницу {orderNeed}",
             "worthy" => $"принести жертву ценностью {orderNeed}+ за раз",
-            _ => "ни одного прорыва к менеджеру за уровень",
+            _ => "ни одного удара по вратам за день",
         };
         public int OrderReward => 80 + 40 * level;
         public string OrderShort => orderDone ? "<color=#2a7a2a>выполнен</color>" : orderKind == "failed" ? "<color=#a02020>провален</color>"
@@ -114,7 +118,7 @@ namespace Dungeon
                 "traps" => $"убить ловушками {orderHave}/{orderNeed}",
                 "prison" => $"в темницу {orderHave}/{orderNeed}",
                 "worthy" => $"жертва ценой {orderNeed}+",
-                _ => "без прорывов",
+                _ => "врата целы",
             } + $" · +{OrderReward}";
 
         void RollOrder()
@@ -164,11 +168,12 @@ namespace Dungeon
         public const float RichChance = 0.00005f; // 0.005% per adventurer
         public const float PrinceChance = 0.005f;  // 0.5% per adventurer
 
-        public float SpawnInterval => Mathf.Clamp(45f - popularity * 0.5f - (Interest - 1f) * 2f, 12f, 50f);
-        public int PartyLevel => popularity < 15 ? 1 : Mathf.Clamp(1 + (int)((popularity - 15f) / 15f), 1, 8);
+        // Nobody worth killing walks into an empty dungeon: without chests only rare beggars come.
+        public float SpawnInterval => ChestCount == 0 ? 70f : Mathf.Clamp(45f - popularity * 0.5f - (Interest - 1f) * 2f, 12f, 50f);
+        public int PartyLevel => popularity < 15 || ChestCount == 0 ? 1 : Mathf.Clamp(1 + (int)((popularity - 15f) / 15f), 1, 8);
         public int PartySizeMin => Mathf.Clamp(2 + (int)(popularity / 10f), 2, 10);
         public int PartySizeMax => Mathf.Min(10, PartySizeMin + 1);
-        public float RabbleShare => Mathf.Clamp01((25f - popularity) / 15f); // only rabble below 10, none from 25
+        public float RabbleShare => ChestCount == 0 ? 1f : Mathf.Clamp01((25f - popularity) / 15f); // only rabble below 10, none from 25
         int MaxParties => popularity >= 50 ? 3 : 2;
 
         public string Fame => popularity < 10 ? "никому не известно" : popularity < 25 ? "местная байка" : popularity < 45 ? "известное"
@@ -377,8 +382,8 @@ namespace Dungeon
                 if (adv.Count == 0) continue;
                 var r = adv[0].room;
                 if (adv.Exists(a => a.inTransit || !a.atExit || a.room != r)) continue;
-                if (r.type == RoomType.Vault) { ReachedManager(p, adv); continue; } // got through the office with the loot
                 var next = ChooseNext(p, r);
+                if (rooms[next].type == RoomType.Vault) { AssaultGate(p, adv); continue; } // the gate to the office: they hack at it
                 if (rooms[next].Blocked) continue; // the only way on is buried: they wait and dig
                 var slowest = float.MaxValue;
                 foreach (var a in adv) slowest = Mathf.Min(slowest, a.speed);
@@ -639,25 +644,31 @@ namespace Dungeon
             Notify();
         }
 
-        void ReachedManager(Party p, List<Adventurer> adv)
+        // The party stands before Laplace's gate and hacks at it. Laplace doesn't kill them, he only guards the gate:
+        // every blow that lands breaks a seal (a life), then the magic holds for 30 s. Kill them before the next blow.
+        void AssaultGate(Party p, List<Adventurer> adv)
         {
+            if (p.gateAt == 0)
+            {
+                p.gateAt = Time.time + 3f;
+                Event($"Отряд у врат Лапласа! Убейте их, пока они не сломали печать");
+                return;
+            }
+            if (Time.time < p.gateAt) return;
+            p.gateAt = Time.time + 1.4f;
+            foreach (var a in adv) a.StrikeGate();
+            if (GateWarded) { LaplaceGate.Spark(); return; }
             lives--;
-            parties.Remove(p);
-            if (orderKind == "clean" && !orderDone) { orderKind = "failed"; Log("<color=#ff6060>Заказ Лапласа провален: отряд прорвался к менеджеру</color>"); }
-            var stolen = money / 4;
-            money -= stolen;
-            stolenThisLevel += stolen;
+            gateHits++;
+            gateWardUntil = Time.time + 30f;
+            LaplaceGate.Hit();
             ManagerNpc.Flinch();
-            var vault = Vault;
-            var chests = 0;
-            for (var i = 0; i < vault.treasures.Length; i++)
-                if (vault.treasures[i] != null) { vault.treasures[i] = null; chests++; }
-            if (chests > 0) { vault.RefreshViews(); popularity += chests * 3f; }
-            Log($"<color=#ff6060>Отряд ворвался в кабинет менеджера и украл {stolen} мон." + (chests > 0 ? $" и {chests} сундук. из казны" : "") + $"! Осталось жизней: {lives}</color>");
-            foreach (var a in adv) Escape(a, "добрался до менеджера");
-            Summary(p, $"прорвался к менеджеру и украл {stolen} мон.");
-            if (lives > 0) return;
-            GameOver();
+            Sfx.Trap();
+            ui.Shake(0.8f);
+            if (orderKind == "clean" && !orderDone) { orderKind = "failed"; Log("<color=#ff6060>Заказ Лапласа провален: отряд добрался до врат</color>"); }
+            if (lives <= 0) { Log("<color=#ff6060>Последняя печать врат сломана. Лаплас расторгает договор.</color>"); GameOver(); return; }
+            Event($"{adv[0].name} ударил по вратам! Сломана печать, осталось {lives}. Магия держит врата 30 с");
+            ui.Speak("Laplace", "Лаплас", lives == 1 ? $"Последняя печать, {managerName}. Не разочаруй меня." : "Врата держатся. Пока. Убей их.");
         }
 
         void GameOver()
@@ -750,16 +761,17 @@ namespace Dungeon
             ManagerNpc.Flinch();
             ui.Shake(0.5f);
             Sfx.Trap();
+            LaplaceGate.Hit();
             if (lives <= 0) { Log("<color=#ff6060>Лаплас потерял терпение. Менеджер уволен.</color>"); GameOver(); return; }
             deadline = 180f;
-            Event($"Срок вышел! Лаплас забирает жизнь. Осталось: {lives}. Новый срок — 3 минуты");
+            Event($"Срок вышел! Лаплас ломает печать врат. Осталось: {lives}. Новый срок — 3 минуты");
         }
 
         // ---------- control point: works from the manager's office, stronger with more gold in the vault ----------
 
         public bool CanDark(Room r) => darkCd <= 0 && r.HasAdventurers();
-        public bool CanSummon(Room r) => summonCd <= 0 && VaultCount >= 1 && r.HasAdventurers();
-        public bool CanCave(Room r) => caveCd <= 0 && VaultCount >= 2 && r.type is RoomType.Monster or RoomType.Treasure or RoomType.Boss && !r.locked;
+        public bool CanSummon(Room r) => summonCd <= 0 && ChestPower >= 1 && r.HasAdventurers();
+        public bool CanCave(Room r) => caveCd <= 0 && ChestPower >= 2 && r.type is RoomType.Monster or RoomType.Treasure or RoomType.Boss && !r.locked;
 
         public void Darkness(Room r)
         {
@@ -769,7 +781,7 @@ namespace Dungeon
                 if (a && !a.Dead && !a.inTransit && a.room == r)
                 {
                     FloatText.Spawn(a, "ТЬМА", new Color(0.6f, 0.4f, 1f), 0.9f);
-                    a.Scare(25 + 10 * VaultCount);
+                    a.Scare(25 + 10 * ChestPower);
                 }
             TrapFx.Burst(r.arena, Vector3.zero, new Color(0.1f, 0f, 0.2f, 0.8f), 24, 0.5f, 4f, 0.6f);
             ui.Shake(0.3f);
@@ -781,7 +793,7 @@ namespace Dungeon
         {
             if (!CanSummon(r)) return;
             summonCd = 50f * CdMul;
-            var n = 1 + VaultCount / 2;
+            var n = 1 + ChestPower / 2;
             for (var k = 0; k < n; k++)
             {
                 var at = new Vector3(Random.Range(-4f, 4f), Random.Range(-2f, 1f), 0);
@@ -798,7 +810,7 @@ namespace Dungeon
         {
             if (!CanCave(r)) return;
             caveCd = 60f * CdMul;
-            r.blockedUntil = Time.time + 15f + 5f * VaultCount;
+            r.blockedUntil = Time.time + 15f + 5f * ChestPower;
             foreach (var a in adventurers.ToArray())
                 if (a && !a.Dead && !a.inTransit && a.room == r) a.TakeHit(8 + 3 * level, true);
             TrapFx.Burst(r.arena, new Vector3(0, 2f), new Color(0.45f, 0.38f, 0.3f, 0.9f), 30, 0.4f, 5f, 0.5f);
@@ -1061,7 +1073,7 @@ namespace Dungeon
             Time.timeScale = 0;
             Log($"Уровень {level} пройден! Зарплата от Лапласа: {lastSalary}");
             Sfx.Fanfare();
-            ui.ShowAuction();
+            ui.ShowNightfall();
         }
 
         // The boss offers one gift of three: money, cards, lives or a lasting boss power.
@@ -1129,6 +1141,8 @@ namespace Dungeon
             kills = 0;
             wrath = level >= 4 ? 2 : 1;
             deadline = DeadlineFor(level);
+            gateHits = 0;
+            gateWardUntil = 0;
             trapStats.Clear();
             roomStats.Clear();
             stolenThisLevel = 0;

@@ -10,6 +10,7 @@ namespace Dungeon
         public bool hero;
         public Dictionary<int, RoomSeen> known;    // rumors heard before entering
         public Goal goal;
+        public float gateAt;                         // when the next blow on Laplace's gate falls
         public readonly HashSet<PlacedTrap> knownTraps = new(); // one member steps on a trap or spots it: everyone knows
 
         public List<Adventurer> Advancing()
@@ -203,8 +204,9 @@ namespace Dungeon
                 }
                 // Greed first: walk to the next chest ahead, then on to the exit. Raiders don't stop for chests.
                 var lure = party.goal == Goal.Raid ? null : TreasureAhead();
-                Step(lure ?? new Vector3(Room.Walk.xMax, Pos.y), speed);
-                atExit = lure == null && Pos.x >= Room.Walk.xMax - 0.6f;
+                var exitX = room.type == RoomType.Boss ? LaplaceGate.At.x + 0.6f : Room.Walk.xMax; // in the antechamber they walk up to the gate
+                Step(lure ?? new Vector3(exitX, Pos.y), speed);
+                atExit = lure == null && Pos.x >= exitX - 0.6f;
                 return;
             }
             atExit = false;
@@ -239,7 +241,7 @@ namespace Dungeon
                 }
                 DungeonGame.I.TrapFlash(room, t);
                 lastTrapHit = Time.time;
-                t.readyAt = Time.time + 2.5f / (1f + 0.25f * DungeonGame.I.VaultCount); // gold in the vault oils the springs
+                t.readyAt = Time.time + 2.5f / (1f + 0.25f * DungeonGame.I.ChestPower); // gold in the vault oils the springs
                 if (--t.charges <= 0)
                 {
                     DungeonGame.I.Log($"Ловушка «{trap.name}» в «{room.name}» сломалась");
@@ -272,13 +274,19 @@ namespace Dungeon
             for (var i = 0; i < room.slots.Length; i++)
             {
                 if (passed.Contains(i) || openingSlot >= 0 || Mathf.Abs(Pos.x - room.slots[i].x) > 0.4f || Mathf.Abs(Pos.y - room.slots[i].y) > 0.6f) continue;
-                if (room.type is RoomType.Treasure or RoomType.Vault && !fleeing && room.treasures[i] != null)
+                if (room.type == RoomType.Treasure && !fleeing && room.treasures[i] != null)
                 {
                     openingSlot = i; // stops and pries the lid open before taking it
                     openUntil = Time.time + OpenTime;
                     FloatText.Spawn(this, "вскрывает...", new Color(1f, 0.85f, 0.4f), 0.4f);
                 }
             }
+        }
+
+        public void StrikeGate()
+        {
+            Face(1f);
+            anim.Attack();
         }
 
         void Grab(int i)
@@ -357,7 +365,7 @@ namespace Dungeon
 
         Vector3? TreasureAhead()
         {
-            if (room.type is not (RoomType.Treasure or RoomType.Vault)) return null;
+            if (room.type != RoomType.Treasure) return null;
             Vector3? best = null;
             for (var i = 0; i < room.slots.Length; i++)
                 if (room.treasures[i] != null && room.slots[i].x > Pos.x - 0.3f && (best == null || room.slots[i].x < best.Value.x))

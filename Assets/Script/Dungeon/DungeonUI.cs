@@ -5,6 +5,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
+using Random = UnityEngine.Random;
 
 namespace Dungeon
 {
@@ -52,7 +53,7 @@ namespace Dungeon
         static readonly Color StoneDeep = new(0.15f, 0.13f, 0.13f);     // panels that hold a lot of text
         static readonly Color Gray = new(0.25f, 0.25f, 0.28f);
 
-        enum Modal { None, Trader, Incubator, Auction, GameOver }
+        enum Modal { None, Trader, Incubator, Auction, GameOver, City, Casino }
 
         DungeonGame g;
         Font font;
@@ -812,9 +813,11 @@ namespace Dungeon
                 "• Лаплас считает <b>силу жертв</b>: нищий стоит 1, авантюрист — 1 + уровень, герой — 10. Без славы придут одни нищие, и уровень не пройти.\n" +
                 "• <b>Ловушки</b>: не больше двух на комнату (на входе — трёх), у каждой свои заряды, после срабатывания нужна перезарядка. Отряд запоминает ловушку, на которую наступил, а ниндзя их обезвреживает.\n" +
                 "• У каждого отряда своя <b>цель</b>: жадные идут к сундукам, искатели славы — в бой, осторожные обходят опасное, разведчики — в неизведанное, налётчики — прямо к менеджеру. Со временем открываются <b>новые входы и ходы</b>.\n" +
-                "• Наберите нужное число <b>жертв</b> до конца <b>срока</b> — получите зарплату, аукцион и <b>дар Лапласа</b>. Не успели — Лаплас забирает жизнь. Прорыв к менеджеру тоже стоит жизни.\n" +
-                "• <b>Жадная душа</b>: убитый с сундуком в руках или среди сокровищ стоит вдвое больше силы. Слава без сундуков на виду тает.\n" +
-                "• <b>Казна в кабинете</b>: каждый сундук там ускоряет ловушки, усиливает монстров и пульт. Пульт в комнате: <b>Тьма</b> пугает, <b>Призыв</b> (1+ сундук) поднимает стражей, <b>Обвал</b> (2+) заваливает вход. Прорвавшийся отряд уносит всю казну.\n" +
+                "• Наберите нужную <b>силу жертв</b> до конца <b>срока</b> — день кончится. Не успели — Лаплас ломает печать врат.\n" +
+                "• <b>Врата Лапласа</b> в приёмной закрывают путь в кабинет. Отряд у врат бьёт по ним: каждый удар ломает печать (жизнь), потом магия держит врата 30 с. Убейте их до следующего удара. Нет печатей — конец.\n" +
+                "• <b>Сундуки</b> — основа всего: без них приходят одни нищие и редко. Каждый сундук в подземелье (до 6) ускоряет ловушки, усиливает монстров и пульт. Убитый с сундуком или среди сокровищ — <b>жадная душа</b>, вдвое больше силы. Слава без сундуков тает.\n" +
+                "• <b>Пульт</b> в каждой комнате: <b>Тьма</b> пугает, <b>Призыв</b> (1+ сундук) поднимает стражей, <b>Обвал</b> (2+) заваливает вход.\n" +
+                "• <b>Ночью</b> подземелье закрыто: в городе ждут зарплата, дар Лапласа, ночной аукцион и казино.\n" +
                 "• У некоторых комнат есть <b>свойства</b>: сырость, проклятый склеп, стоны пыточной, золотая жила. Монстры одного вида сильнее вместе, а босс-зверь ведёт остальных.\n" +
                 "• Каждый пятый уровень приходит <b>особый отряд</b>: паладин рушит ловушки, король воров их обходит.\n" +
                 "• За жертвы копятся <b>души</b> — тратьте их в «Исследованиях». Режим <b>Забег</b>: свойства комнат случайны, две жизни.\n" +
@@ -900,6 +903,7 @@ namespace Dungeon
 
         int tutorial = -1;
         Room tutorialRoom;
+        float tutorialAt;
 
         void StartTutorial()
         {
@@ -912,11 +916,15 @@ namespace Dungeon
 
         string TutorialText => tutorial switch
         {
-            0 => "Обучение 1/5 · Нажмите на комнату «Зал стражи» на чертеже (она мигает зелёным)",
-            1 => "Обучение 2/5 · Выберите внизу карту монстра, например «Скелет-воин»",
-            2 => "Обучение 3/5 · Нажмите на светящуюся ячейку в комнате — монстр встанет на неё",
-            3 => "Обучение 4/5 · Ловушки ставятся в любое место пола: выберите «Шипы» и нажмите на пол",
-            _ => "Обучение 5/5 · Готово! Отряд уже идёт — следите за ним на чертеже (Esc). Подробнее — «Как играть» в меню",
+            0 => "Обучение 1/9 · Нажмите на комнату «Зал стражи» на чертеже (она мигает зелёным)",
+            1 => "Обучение 2/9 · Выберите внизу карту монстра, например «Скелет-воин»",
+            2 => "Обучение 3/9 · Нажмите на светящуюся ячейку в комнате — монстр встанет на неё",
+            3 => "Обучение 4/9 · Ловушки ставятся в любое место пола: выберите «Шипы» и нажмите на пол",
+            4 => "Обучение 5/9 · Без сундуков придут одни нищие! Esc — к чертежу, откройте «Склеп» и поставьте «Сундук с медью»",
+            5 => "Обучение 6/9 · Вверху — СРОК дня. Не наберёте силу жертв вовремя — Лаплас сломает печать врат",
+            6 => "Обучение 7/9 · В «Приёмной» — ВРАТА ЛАПЛАСА. Удар по ним ломает печать, затем 30 с защиты. Убейте отряд до нового удара",
+            7 => "Обучение 8/9 · Сундуки усиливают ловушки, монстров и пульт (Тьма, Призыв, Обвал в каждой комнате). Убитый с сундуком — жадная душа ×2",
+            _ => "Обучение 9/9 · Наберите силу жертв — день кончится, а ночью в городе ждут аукцион и казино. Подробнее — «Как играть» в меню",
         };
 
         void UpdateTutorial()
@@ -925,20 +933,22 @@ namespace Dungeon
             var monsters = 0;
             var traps = 0;
             foreach (var r in g.rooms) { monsters += r.MonsterCount(); traps += r.traps.Count; }
-            tutorialRoom = tutorial == 0 ? g.rooms[1] : null;
+            tutorialRoom = tutorial == 0 ? g.rooms[1] : tutorial == 4 ? g.rooms[7] : null;
             if (tutorial == 0 && viewing != null && viewing.type == RoomType.Monster) tutorial = 1;
             else if (tutorial == 1 && g.Selected?.kind == CardKind.Monster) tutorial = 2;
             else if (tutorial == 2 && monsters > 0) tutorial = 3;
-            else if (tutorial == 3 && traps > 0)
+            else if (tutorial == 3 && traps > 0) tutorial = 4;
+            else if (tutorial == 4 && g.ChestCount > 0)
             {
-                tutorial = 4;
+                tutorial = 5;
+                tutorialAt = Time.unscaledTime;
                 g.tutorialHold = false;
                 g.spawnTimer = Mathf.Min(g.spawnTimer, 8f);
             }
-            else if (tutorial == 4 && g.kills + g.parties.Count > 0 && g.spawnTimer > 10f)
+            else if (tutorial >= 5 && Time.unscaledTime - tutorialAt > 10f)
             {
-                tutorial = -1;
-                GameSettings.TutorialDone = true;
+                tutorialAt = Time.unscaledTime;   // the last pages are read, not done: each stays for 10 s
+                if (++tutorial > 8) { tutorial = -1; GameSettings.TutorialDone = true; }
             }
         }
 
@@ -1096,8 +1106,10 @@ namespace Dungeon
         void Update()
         {
             if (intro) { UpdateIntro(); return; }
+            if (night) { UpdateNight(); return; }
+            if (open == Modal.Casino) UpdateCasino();
             stats.text = $"Монеты: <color=#ffd84a>{g.money}</color>  Сила жертв: {g.kills}/{g.Goal}  <color={(g.deadline < 60 ? "#ff5050" : "#e8d8b0")}>Срок {(int)Mathf.Max(0, g.deadline) / 60}:{(int)Mathf.Max(0, g.deadline) % 60:00}</color>  Ур. {g.level}  Популярность: {g.popularity:0}  " +
-                         $"Интерес: {g.Interest:0.#}  Слухи: {g.rumors.Count}  Жизни: {g.lives}  Пленники: {g.prisoners.Count}/{DungeonGame.PrisonMax}  Добыча: {g.loot.Count}  Отряд через: {Mathf.Max(0, g.spawnTimer):0} с";
+                         $"Интерес: {g.Interest:0.#}  Слухи: {g.rumors.Count}  Печати врат: {g.lives}  <color={(g.ChestCount == 0 ? "#ff5050" : "#ffd84a")}>Сундуки: {g.ChestCount}</color>  Пленники: {g.prisoners.Count}/{DungeonGame.PrisonMax}  Добыча: {g.loot.Count}  Отряд через: {Mathf.Max(0, g.spawnTimer):0} с";
             pauseLabel.text = g.paused ? "Продолжить" : "Пауза";
             pauseOverlay.SetActive(g.paused);
             traderBtn.interactable = speedBtn.interactable = !g.paused;
@@ -1271,8 +1283,8 @@ namespace Dungeon
             var s = r.type switch
             {
                 RoomType.Monster => $"монстры {r.MonsterCount()}/{r.slots.Length}",
-                RoomType.Boss => $"последний рубеж · стража {r.MonsterCount()}/{r.slots.Length}",
-                RoomType.Vault => $"здесь менеджер · казна {r.Count(r.treasures)}/{r.slots.Length}",
+                RoomType.Boss => $"врата Лапласа · печатей {g.lives} · стража {r.MonsterCount()}/{r.slots.Length}",
+                RoomType.Vault => "здесь менеджер · пульт управления",
                 RoomType.Treasure => $"сокровища {r.Count(r.treasures)}/{r.slots.Length}",
                 _ => "сюда входят авантюристы",
             };
@@ -1299,7 +1311,9 @@ namespace Dungeon
             }
             s += $"<color=#9a9a9a>ловушек {r.traps.Count}/{r.TrapMax}</color>\n";
             if (r.Blocked) s += $"<color=#d0a070>Вход завален ещё {r.blockedUntil - Time.time:0} с</color>\n";
-            if (r.type == RoomType.Vault) s += $"<color=#ffd84a>Казна: {g.VaultCount} сундук. — перезарядка ловушек быстрее на {25 * g.VaultCount}%, монстры +{5 * g.VaultCount}% урона, пульт на {Mathf.RoundToInt((1 - g.CdMul) * 100)}% быстрее. При прорыве казну унесут!</color>\n";
+            if (r.type is RoomType.Vault or RoomType.Treasure) s += $"<color=#ffd84a>Сундуков в подземелье: {g.ChestCount}. Их сила ({g.ChestPower} из 6): ловушки перезаряжаются быстрее на {25 * g.ChestPower}%, монстры +{5 * g.ChestPower}% урона, пульт на {Mathf.RoundToInt((1 - g.CdMul) * 100)}% быстрее.</color>\n";
+            if (r.type == RoomType.Boss) s += $"<color=#c8a0ff>Врата Лапласа: печатей {g.lives}." + (g.GateWarded ? $" Магия держит врата ещё {g.gateWardUntil - Time.time:0} с." : " Следующий удар сломает печать!") + "</color>\n";
+            if (r.type == RoomType.Vault) s += "<color=#c8a0ff>Сюда не войдёт никто: путь закрывают врата Лапласа в приёмной.</color>\n";
             for (var i = 0; i < r.slots.Length; i++)
             {
                 if (r.treasures[i] != null) s += $"• сокровище «{r.treasures[i].name}» (ячейка {i + 1})\n";
@@ -1321,10 +1335,10 @@ namespace Dungeon
             roomInfo.text = s;
             wrathLabel.text = g.wrath > 0 ? $"Гнев Лапласа (зарядов: {g.wrath})" : "Гнев Лапласа — заряд на следующем уровне";
             wrathBtn.interactable = g.wrath > 0 && r.HasAdventurers();
-            var v = g.VaultCount;
+            var v = g.ChestPower;
             darkLabel.text = g.darkCd > 0 ? $"Тьма\n<size=12>{g.darkCd:0} с</size>" : "Тьма\n<size=12>напугать всех</size>";
-            summonLabel.text = v < 1 ? "Призыв\n<size=12>нужен 1 сундук в кабинете</size>" : g.summonCd > 0 ? $"Призыв\n<size=12>{g.summonCd:0} с</size>" : $"Призыв\n<size=12>стражей: {1 + v / 2}</size>";
-            caveLabel.text = v < 2 ? "Обвал\n<size=12>нужно 2 сундука в кабинете</size>" : g.caveCd > 0 ? $"Обвал\n<size=12>{g.caveCd:0} с</size>" : $"Обвал\n<size=12>завал на {15 + 5 * v} с</size>";
+            summonLabel.text = v < 1 ? "Призыв\n<size=12>нужен 1 сундук в подземелье</size>" : g.summonCd > 0 ? $"Призыв\n<size=12>{g.summonCd:0} с</size>" : $"Призыв\n<size=12>стражей: {1 + v / 2}</size>";
+            caveLabel.text = v < 2 ? "Обвал\n<size=12>нужно 2 сундука в подземелье</size>" : g.caveCd > 0 ? $"Обвал\n<size=12>{g.caveCd:0} с</size>" : $"Обвал\n<size=12>завал на {15 + 5 * v} с</size>";
             darkBtn.interactable = g.CanDark(r);
             summonBtn.interactable = g.CanSummon(r);
             caveBtn.interactable = g.CanCave(r);
@@ -1593,6 +1607,8 @@ namespace Dungeon
                 case Modal.Incubator: BuildIncubator(); break;
                 case Modal.Auction: BuildAuction(); break;
                 case Modal.GameOver: BuildGameOver(); break;
+                case Modal.City: BuildCity(); break;
+                case Modal.Casino: BuildCasino(); break;
             }
         }
 
@@ -1713,10 +1729,145 @@ namespace Dungeon
             if (!g.FreeIncubator) TextRow("<color=#ff8080>Все камеры заняты — дождитесь, пока монстр вырастет.</color>");
         }
 
-        void BuildAuction()
+        // ---------- end of the day: the manager walks out into the night city, and back at dawn ----------
+
+        GameObject night;
+        CanvasGroup nightGroup;
+        Image nightHero;
+        Image[] nightStars;
+        Sprite[] nightWalk;
+        float nightStart;
+        bool morning;
+        const float NightLength = 5.5f, MorningLength = 3.8f;
+        static Texture2D cityTex;
+
+        public void ShowNightfall() => BuildNight(false);
+
+        void BuildNight(bool dawn)
         {
-            modalTitle.text = $"Уровень {g.level} пройден!  Аукцион";
-            TextRow($"Лаплас доволен жертвами и платит зарплату: <color=#ffd84a>+{g.lastSalary}</color>.   Ваши монеты: <color=#ffd84a>{g.money}</color>", 40);
+            morning = dawn;
+            if (night) Destroy(night);
+            CloseModal();
+            var root = Panel(canvas, "Night", new Color(0.03f, 0.04f, 0.1f), Vector2.zero, Vector2.one);
+            night = root.gameObject;
+            nightGroup = night.AddComponent<CanvasGroup>();
+            nightGroup.alpha = 0;
+            var t = root.transform;
+            var dusk = Panel(t, "Dusk", dawn ? new Color(0.75f, 0.4f, 0.35f, 0.55f) : new Color(0.35f, 0.12f, 0.35f, 0.5f), new Vector2(-0.2f, 0.05f), new Vector2(1.2f, 0.65f));
+            dusk.sprite = UiArt.Glow;
+            dusk.raycastTarget = false;
+            nightStars = new Image[50];
+            for (var i = 0; i < nightStars.Length; i++)
+            {
+                var x = Random.value;
+                var y = Random.Range(0.45f, 0.98f);
+                nightStars[i] = Panel(t, "Star", Color.white, new Vector2(x, y), new Vector2(x + 0.0025f, y + 0.0045f));
+                nightStars[i].raycastTarget = false;
+            }
+            var mg = Panel(t, "MoonGlow", new Color(1f, 0.95f, 0.7f, 0.3f), new Vector2(0.68f, 0.58f), new Vector2(0.92f, 0.98f));
+            mg.sprite = UiArt.Glow;
+            mg.raycastTarget = false;
+            var moon = Panel(t, "Moon", new Color(0.96f, 0.93f, 0.78f), new Vector2(0.765f, 0.71f), new Vector2(0.835f, 0.85f));
+            moon.sprite = SpriteLib.Circle;
+            moon.preserveAspect = true;
+            moon.raycastTarget = false;
+            var city = Box(t, "City", new Vector2(0, 0.08f), new Vector2(1, 0.52f)).gameObject.AddComponent<RawImage>();
+            city.texture = cityTex ? cityTex : cityTex = CityTexture();
+            city.raycastTarget = false;
+            Panel(t, "Ground", new Color(0.05f, 0.04f, 0.06f), Vector2.zero, new Vector2(1, 0.1f)).raycastTarget = false;
+            // the dungeon's door, its sign turned to "closed" for the night
+            var door = Panel(t, "Door", new Color(0.24f, 0.22f, 0.27f), new Vector2(0.05f, 0.1f), new Vector2(0.17f, 0.37f));
+            door.raycastTarget = false;
+            Panel(door.transform, "Dark", dawn ? new Color(0.25f, 0.12f, 0.05f) : Color.black, new Vector2(0.17f, 0f), new Vector2(0.83f, 0.86f)).raycastTarget = false;
+            var sign = Panel(t, "Sign", new Color(0.35f, 0.2f, 0.1f), new Vector2(0.06f, 0.38f), new Vector2(0.16f, 0.43f));
+            sign.raycastTarget = false;
+            Label(sign.transform, dawn ? "ОТКРЫТО" : "ЗАКРЫТО", 18, dawn ? new Color(0.6f, 1f, 0.6f) : new Color(1f, 0.5f, 0.4f), TextAnchor.MiddleCenter, Vector2.zero, Vector2.one).fontStyle = FontStyle.Bold;
+            nightHero = Panel(t, "Hero", Color.white, new Vector2(0.08f, 0.1f), new Vector2(0.16f, 0.28f));
+            nightHero.preserveAspect = true;
+            nightHero.raycastTarget = false;
+            nightWalk = SpriteLib.Clip("Hero", "Walk");
+            var title = Label(t, dawn ? $"День {g.level + 1}" : $"Конец дня {g.level}", 60, Parchment, TextAnchor.MiddleCenter, new Vector2(0.15f, 0.76f), new Vector2(0.85f, 0.92f));
+            title.fontStyle = FontStyle.Bold;
+            title.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(3, -3);
+            Label(t, dawn ? $"Рассвет. {g.managerName} спускается обратно в подземелье. Лаплас ждёт новых жертв."
+                          : $"Подземелье закрыто на ночь. {g.managerName} выбирается в город Сумрак: до утра открыты аукцион и казино.",
+                30, new Color(0.85f, 0.8f, 0.95f), TextAnchor.MiddleCenter, new Vector2(0.08f, 0.6f), new Vector2(0.92f, 0.76f));
+            Label(t, "щёлкните, чтобы продолжить", 16, new Color(0.55f, 0.5f, 0.6f), TextAnchor.MiddleCenter, new Vector2(0.35f, 0.02f), new Vector2(0.65f, 0.07f));
+            nightStart = Time.unscaledTime;
+            night.transform.SetAsLastSibling();
+        }
+
+        void UpdateNight()
+        {
+            var t = Time.unscaledTime - nightStart;
+            var len = morning ? MorningLength : NightLength;
+            nightGroup.alpha = Mathf.Clamp01(t / 0.8f) * (morning ? Mathf.Clamp01((len - t) / 0.7f) : 1f);
+            for (var i = 0; i < nightStars.Length; i++)
+                nightStars[i].color = new Color(1f, 1f, 0.9f, (morning ? 0.35f : 0.7f) * (0.5f + 0.5f * Mathf.Sin(t * 2.3f + i * 1.7f)));
+            // the manager walks out of the door towards the town, or back into it at dawn
+            var k = Mathf.Clamp01((t - 0.7f) / (len - 1.4f));
+            var x = morning ? Mathf.Lerp(0.6f, 0.08f, k) : Mathf.Lerp(0.08f, 0.6f, k);
+            var rt = nightHero.rectTransform;
+            rt.anchorMin = new Vector2(x, 0.1f);
+            rt.anchorMax = new Vector2(x + 0.08f, 0.28f);
+            rt.localScale = new Vector3(morning ? -1f : 1f, 1f, 1f);
+            nightHero.color = new Color(1f, 1f, 1f, morning ? Mathf.Clamp01((1f - k) * 6f) : Mathf.Clamp01(k * 6f));
+            if (k < 1f) Animate(nightHero, nightWalk);
+            var skip = Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && t > 0.4f;
+            if (t < len && !skip) return;
+            Destroy(night);
+            night = null;
+            if (morning) g.NextLevel();
+            else { open = Modal.City; modal.gameObject.SetActive(true); modalClose.gameObject.SetActive(false); RebuildModal(); }
+        }
+
+        // The town of Sumrak at night: two rows of roofs with a few lit windows and a clock tower.
+        static Texture2D CityTexture()
+        {
+            const int w = 320, h = 96;
+            var px = new Color[w * h];
+            var rnd = new System.Random(7);
+            void Set(int x, int y, Color c) { if (x >= 0 && x < w && y >= 0 && y < h) px[y * w + x] = c; }
+            for (var layer = 0; layer < 2; layer++)
+            {
+                var body = layer == 0 ? new Color(0.1f, 0.09f, 0.17f) : new Color(0.045f, 0.04f, 0.08f);
+                var x = layer * 9 - 6;
+                while (x < w)
+                {
+                    var bw = 14 + rnd.Next(22);
+                    var bh = (layer == 0 ? 34 : 14) + rnd.Next(layer == 0 ? 36 : 30);
+                    for (var yy = 0; yy < bh; yy++) for (var xx = 0; xx < bw; xx++) Set(x + xx, yy, body);
+                    var peaked = rnd.Next(3) > 0;
+                    if (peaked) for (var r = 0; r < bw / 2; r++) for (var xx = r; xx < bw - r; xx++) Set(x + xx, bh + r, body);
+                    if (rnd.Next(2) == 0) for (var yy = 0; yy < 7; yy++) { Set(x + bw - 5, bh + yy, body); Set(x + bw - 4, bh + yy, body); } // chimney
+                    for (var wy = 4; wy < bh - 4; wy += 7)
+                        for (var wx = 3; wx < bw - 3; wx += 6)
+                            if (rnd.NextDouble() < (layer == 0 ? 0.12 : 0.28))
+                            {
+                                var lit = rnd.NextDouble() < 0.8 ? new Color(1f, 0.78f, 0.35f) : new Color(0.6f, 0.75f, 1f);
+                                if (layer == 0) lit *= 0.6f;
+                                lit.a = 1f;
+                                for (var yy = 0; yy < 3; yy++) { Set(x + wx, wy + yy, lit); Set(x + wx + 1, wy + yy, lit); }
+                            }
+                    x += bw + rnd.Next(4);
+                }
+            }
+            // the clock tower
+            var tower = new Color(0.06f, 0.05f, 0.1f);
+            for (var y = 0; y < 86; y++) for (var x = 214; x < 228; x++) Set(x, y, tower);
+            for (var r = 0; r < 8; r++) for (var x = 214 + r; x < 228 - r; x++) Set(x, 86 + r, tower);
+            for (var y = 66; y < 77; y++) for (var x = 215; x < 227; x++) if ((x - 220.5f) * (x - 220.5f) + (y - 71.5f) * (y - 71.5f) < 22f) Set(x, y, new Color(0.95f, 0.85f, 0.55f));
+            Set(220, 72, tower); Set(220, 73, tower); Set(220, 74, tower); Set(221, 72, tower); Set(222, 72, tower);
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            tex.SetPixels(px);
+            tex.Apply();
+            return tex;
+        }
+
+        void BuildCity()
+        {
+            modalTitle.text = $"Ночь после дня {g.level}. Город Сумрак   ·   <color=#ffd84a>{g.money} мон.</color>";
+            TextRow($"Лаплас доволен жертвами и платит зарплату: <color=#ffd84a>+{g.lastSalary}</color>.   Ударов по вратам за день: <b>{g.gateHits}</b>.   Печатей осталось: <b>{g.lives}</b>.", 40);
             if (g.rewards.Count > 0)
             {
                 Header("Дар Лапласа — выберите один");
@@ -1726,7 +1877,10 @@ namespace Dungeon
                     ActionRow($"<b>{g.rewards[i].title}</b> — {g.rewards[i].desc}", "Взять", () => g.TakeReward(k), true, new Color(0.45f, 0.3f, 0.55f));
                 }
             }
-            Header("Итоги уровня");
+            Header("Куда пойти этой ночью?");
+            ActionRow("<b>Ночной аукцион</b> — рецепты, монстры и ресурсы для подземелья", "На аукцион", () => { open = Modal.Auction; RebuildModal(); }, true, new Color(0.5f, 0.38f, 0.08f));
+            ActionRow("<b>Казино «Кость Лапласа»</b> — приумножить богатство или спустить всё", "В казино", () => { open = Modal.Casino; casinoMsg = ""; RebuildModal(); }, true, new Color(0.42f, 0.12f, 0.35f));
+            Header("Итоги дня");
             var best = "";
             foreach (var (k, v) in g.roomStats) if (best == "" || v > g.roomStats[best]) best = k;
             var bestTrap = "";
@@ -1737,7 +1891,103 @@ namespace Dungeon
                     if (m && !m.Dead && (!star || m.mlevel * 10 + m.xp > star.mlevel * 10 + star.xp)) star = m;
             TextRow($"Самая смертоносная комната: <b>{(best == "" ? "—" : $"{best} ({g.roomStats[best]})")}</b>   ·   " +
                     $"Лучшая ловушка: <b>{(bestTrap == "" ? "—" : $"{bestTrap} ({g.trapStats[bestTrap]} раз)")}</b>", 34);
-            TextRow($"Ветеран подземелья: <b>{(star ? star.name : "—")}</b>   ·   Украдено авантюристами: <b>{g.stolenThisLevel} мон.</b>   ·   В темнице: <b>{g.prisoners.Count}</b>", 34);
+            TextRow($"Ветеран подземелья: <b>{(star ? star.name : "—")}</b>   ·   Сундуков в подземелье: <b>{g.ChestCount}</b>   ·   В темнице: <b>{g.prisoners.Count}</b>", 34);
+            var r = Row(64);
+            Btn(r, $"Спуститься в подземелье: день {g.level + 1} →", new Color(0.12f, 0.45f, 0.2f), () => BuildNight(true), new Vector2(0.2f, 0.08f), new Vector2(0.8f, 0.92f), 26);
+        }
+
+        // ---------- casino «Кость Лапласа» ----------
+
+        int casinoBet = 50, casinoStake, casinoPick = -1;
+        float spinEnd;
+        string casinoMsg = "", casinoWheelText = "крутите колесо";
+        Text casinoWheel;
+        bool Spinning => casinoPick >= 0;
+
+        void BuildCasino()
+        {
+            modalTitle.text = $"Казино «Кость Лапласа»   ·   <color=#ffd84a>{g.money} мон.</color>";
+            TextRow("Дым, свечи и стук костей. Говорят, хозяин казино — старый должник Лапласа. Играют на ваши монеты.", 40);
+            Header($"Ставка: {casinoBet} мон.");
+            var bets = Row(48);
+            var options = new[] { 25, 50, 100, 250, 500 };
+            for (var i = 0; i < options.Length; i++)
+            {
+                var b = options[i];
+                Btn(bets, b.ToString(), b == casinoBet ? new Color(0.62f, 0.47f, 0.1f) : new Color(0.2f, 0.16f, 0.12f), () => { casinoBet = b; RebuildModal(); },
+                    new Vector2(i / 6f + 0.004f, 0.05f), new Vector2((i + 1) / 6f - 0.004f, 0.95f), 20).interactable = g.money >= b && !Spinning;
+            }
+            Btn(bets, "Ва-банк", new Color(0.5f, 0.1f, 0.1f), () => { casinoBet = g.money; RebuildModal(); }, new Vector2(5 / 6f + 0.004f, 0.05f), new Vector2(1f, 0.95f), 20).interactable = g.money > 0 && !Spinning;
+            var ok = !Spinning && casinoBet > 0 && g.money >= casinoBet;
+            Header("Рулетка: красное и чёрное платят ×2, череп (зеро) — ×30");
+            casinoWheel = Label(Row(70), casinoWheelText, 40, Color.white, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one);
+            casinoWheel.fontStyle = FontStyle.Bold;
+            var spin = Row(52);
+            Btn(spin, "На красное ×2", new Color(0.55f, 0.08f, 0.08f), () => Spin(1), new Vector2(0, 0.05f), new Vector2(0.32f, 0.95f), 20).interactable = ok;
+            Btn(spin, "На чёрное ×2", new Color(0.12f, 0.12f, 0.14f), () => Spin(2), new Vector2(0.34f, 0.05f), new Vector2(0.66f, 0.95f), 20).interactable = ok;
+            Btn(spin, "На череп ×30", new Color(0.35f, 0.15f, 0.5f), () => Spin(0), new Vector2(0.68f, 0.05f), new Vector2(1f, 0.95f), 20).interactable = ok;
+            Header("Кости: две ваши кости против двух у крупье. Больше — ×2, поровну — ставка назад");
+            ActionRow("Бросить кости против крупье", $"Бросить · {casinoBet}", () => Spin(3), ok, new Color(0.45f, 0.3f, 0.12f));
+            if (casinoMsg != "") TextRow(casinoMsg, 44);
+            var back = Row(60);
+            Btn(back, "← Обратно в город", StoneTint, () => { open = Modal.City; RebuildModal(); }, new Vector2(0.3f, 0.08f), new Vector2(0.7f, 0.92f), 22).interactable = !Spinning;
+        }
+
+        void Spin(int pick)
+        {
+            if (Spinning || casinoBet <= 0 || g.money < casinoBet) return;
+            g.money -= casinoBet;
+            casinoStake = casinoBet;
+            casinoPick = pick;
+            spinEnd = Time.unscaledTime + 1.5f;
+            casinoMsg = "";
+            Sfx.Coin();
+            RebuildModal();
+        }
+
+        static bool RedNumber(int n) => n is 1 or 3 or 5 or 7 or 9 or 12 or 14 or 16 or 18 or 19 or 21 or 23 or 25 or 27 or 30 or 32 or 34 or 36;
+        static string WheelFace(int n) => n == 0 ? "<color=#c080ff>0 · ЧЕРЕП</color>" : RedNumber(n) ? $"<color=#ff4a4a>{n} · КРАСНОЕ</color>" : $"<color=#cfcfcf>{n} · ЧЁРНОЕ</color>";
+
+        void UpdateCasino()
+        {
+            if (!Spinning || !casinoWheel) return;
+            if (Time.unscaledTime < spinEnd)
+            {
+                casinoWheel.text = casinoPick == 3
+                    ? $"{Random.Range(1, 7)} + {Random.Range(1, 7)}   против   {Random.Range(1, 7)} + {Random.Range(1, 7)}"
+                    : WheelFace(Random.Range(0, 37));
+                return;
+            }
+            var pick = casinoPick;
+            casinoPick = -1;
+            int win;
+            if (pick == 3)
+            {
+                int a = Random.Range(1, 7), b = Random.Range(1, 7), c = Random.Range(1, 7), d = Random.Range(1, 7);
+                casinoWheelText = $"Вы: {a} + {b} = {a + b}     Крупье: {c} + {d} = {c + d}";
+                win = a + b > c + d ? casinoStake * 2 : a + b == c + d ? casinoStake : 0;
+            }
+            else
+            {
+                var n = Random.Range(0, 37);
+                casinoWheelText = WheelFace(n);
+                var color = n == 0 ? 0 : RedNumber(n) ? 1 : 2;
+                win = color != pick ? 0 : pick == 0 ? casinoStake * 30 : casinoStake * 2;
+            }
+            g.money += win;
+            casinoMsg = win > casinoStake ? $"<color=#7dff7d><b>Выигрыш! +{win - casinoStake} мон.</b></color>"
+                : win == casinoStake ? "Ничья — ставка вернулась."
+                : $"<color=#ff7070>Проигрыш: −{casinoStake} мон.</color>  Где-то в темноте тихо смеётся Лаплас.";
+            if (win > casinoStake) Sfx.Fanfare();
+            if (casinoBet > g.money) casinoBet = g.money >= 25 ? 25 : g.money;
+            g.Notify();
+            RebuildModal();
+        }
+
+        void BuildAuction()
+        {
+            modalTitle.text = $"Ночной аукцион   ·   <color=#ffd84a>{g.money} мон.</color>";
+            TextRow("В подвале таверны «Сломанный меч» продают то, о чём не говорят днём.", 36);
             Header("Лоты");
             foreach (var lot in g.lots)
             {
@@ -1745,13 +1995,13 @@ namespace Dungeon
                 ActionRow(l.title, l.sold ? "Куплено" : $"{l.price} мон.", () => g.BuyLot(l), !l.sold && g.money >= l.price && !(l.needsHand && g.HandFull), new Color(0.5f, 0.38f, 0.08f));
             }
             var r = Row(64);
-            Btn(r, $"Начать уровень {g.level + 1} →", new Color(0.12f, 0.45f, 0.2f), () => { CloseModal(); g.NextLevel(); }, new Vector2(0.25f, 0.08f), new Vector2(0.75f, 0.92f), 26);
+            Btn(r, "← Обратно в город", StoneTint, () => { open = Modal.City; RebuildModal(); }, new Vector2(0.3f, 0.08f), new Vector2(0.7f, 0.92f), 24);
         }
 
         void BuildGameOver()
         {
             modalTitle.text = "Игра окончена";
-            TextRow($"Авантюристы слишком часто добирались до вашего кабинета. Лаплас расторг договор с {g.managerName}. ИИлософский камень достанется другому.", 60);
+            TextRow($"Последняя печать врат сломана. Лаплас расторг договор с {g.managerName}. ИИлософский камень достанется другому.", 60);
             TextRow($"Пройдено уровней: {g.level - 1}.   Жертв на последнем уровне: {g.kills}/{g.Goal}.");
             TextRow($"Счёт: <color=#ffd84a><b>{g.Score}</b></color>.   Души: <color=#c8a0ff><b>{Meta.Souls}</b></color> — потратьте их в «Исследованиях» главного меню.");
             var r = Row(64);

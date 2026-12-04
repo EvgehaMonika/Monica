@@ -130,7 +130,7 @@ namespace Dungeon
             }
             b *= 1f + 0.1f * Mathf.Min(3, pack);
             if (led) b *= 1.2f;
-            return b * (1f + DungeonGame.I.monsterAura + 0.05f * DungeonGame.I.VaultCount);
+            return b * (1f + DungeonGame.I.monsterAura + 0.05f * DungeonGame.I.ChestPower);
         }
 
         // Every kill in its room teaches it: 3, 6, 9 kills give the next star (up to three).
