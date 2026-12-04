@@ -57,6 +57,7 @@ namespace Dungeon
         public readonly List<Prisoner> prisoners = new();
         // This level's records, shown at the auction.
         public readonly Dictionary<string, int> trapStats = new(), roomStats = new();
+        public string managerName = "Менеджер";
         public int stolenThisLevel, totalKills, wrathPower;
         public float monsterAura;                              // boss perk: extra damage for every monster
         public static int PrisonMax => 3 + Meta.Level("prison");
@@ -494,7 +495,8 @@ namespace Dungeon
             Summary(p, $"прорвался к менеджеру и украл {stolen} мон.");
             if (lives > 0) return;
             gameOver = true;
-            Meta.AddScore(Score, level);
+            Meta.AddScore(Score, level, managerName);
+            Meta.Played = true;
             SaveSystem.Delete();
             Time.timeScale = 0;
             ui.ShowGameOver();

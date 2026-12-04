@@ -17,6 +17,10 @@ namespace Dungeon
         public static int Slot { get => PlayerPrefs.GetInt("dg_slot", 0); set => PlayerPrefs.SetInt("dg_slot", value); }
 
         public static bool Run => Mode == 1;
+
+        // Mode, difficulty and achievements show up in the menu only once a first game has ended.
+        public static bool Played { get => PlayerPrefs.GetInt("dg_played", 0) == 1 || PlayerPrefs.GetString("dg_scores", "") != ""; set => PlayerPrefs.SetInt("dg_played", value ? 1 : 0); }
+        public static string LastName { get => PlayerPrefs.GetString("dg_name", ""); set => PlayerPrefs.SetString("dg_name", value); }
         public static float EnemyMul => Difficulty switch { 0 => 0.8f, 2 => 1.3f, _ => 1f };
         public static int StartMoney => (Difficulty switch { 0 => 300, 2 => 150, _ => 200 }) + 50 * Level("gold");
 
@@ -94,11 +98,11 @@ namespace Dungeon
             }
         }
 
-        // Each entry is "score;level;mode;difficulty", best first, five kept.
-        public static void AddScore(int score, int level)
+        // Each entry is "score;level;mode;difficulty;name", best first, five kept.
+        public static void AddScore(int score, int level, string name)
         {
             var list = Scores;
-            list.Add($"{score};{level};{Mode};{Difficulty}");
+            list.Add($"{score};{level};{Mode};{Difficulty};{name.Replace(";", "").Replace("|", "")}");
             list.Sort((a, b) => int.Parse(b.Split(';')[0]).CompareTo(int.Parse(a.Split(';')[0])));
             if (list.Count > 5) list.RemoveRange(5, list.Count - 5);
             PlayerPrefs.SetString("dg_scores", string.Join("|", list));
@@ -108,7 +112,7 @@ namespace Dungeon
         public static string ScoreLine(string entry)
         {
             var p = entry.Split(';');
-            return $"{p[0]} очк. · ур. {p[1]} · {ModeNames[int.Parse(p[2])]} · {DifficultyNames[int.Parse(p[3])]}";
+            return (p.Length > 4 ? $"{p[4]} — " : "") + $"{p[0]} очк. · ур. {p[1]} · {ModeNames[int.Parse(p[2])]} · {DifficultyNames[int.Parse(p[3])]}";
         }
     }
 }

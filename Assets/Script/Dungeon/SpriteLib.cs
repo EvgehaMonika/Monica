@@ -32,6 +32,39 @@ namespace Dungeon
             return null;
         }
 
+        static Dictionary<string, RectInt> faceBoxes;
+
+        // The idle animation cropped to a square around the head (whole body for small ones like slimes),
+        // for card and speech portraits. Boxes come from Resources/DG/faces.txt, made by Tools/FaceBoxes.cs.
+        public static Sprite[] Face(string folder)
+        {
+            var key = "face/" + folder;
+            if (clips.TryGetValue(key, out var cached) && cached[0]) return cached;
+            var frames = Clip(folder, "Idle", "Idle_2", "Walk");
+            if (frames == null) return null;
+            if (faceBoxes == null)
+            {
+                faceBoxes = new Dictionary<string, RectInt>();
+                var txt = Resources.Load<TextAsset>("DG/faces");
+                if (txt)
+                    foreach (var line in txt.text.Split('\n'))
+                    {
+                        var p = line.Trim().Split(';');
+                        if (p.Length == 5) faceBoxes[p[0]] = new RectInt(int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3]), int.Parse(p[4]));
+                    }
+            }
+            if (!faceBoxes.TryGetValue(folder, out var b)) return frames;
+            var h = (int)frames[0].rect.height;
+            var side = Mathf.Clamp(Mathf.RoundToInt(Mathf.Max(b.width * 0.8f, b.height * 0.5f)), 10, h);
+            var x = Mathf.Clamp(b.x + b.width / 2 - side / 2, 0, h - side);
+            var y = Mathf.Clamp(b.y + b.height - side, 0, h - side);
+            var faces = new Sprite[frames.Length];
+            for (var i = 0; i < frames.Length; i++)
+                faces[i] = Sprite.Create(frames[i].texture, new Rect(frames[i].rect.x + x, y, side, side), new Vector2(0.5f, 0.5f), side);
+            clips[key] = faces;
+            return faces;
+        }
+
         public const float PixelsPerUnit = 20f; // one texel density for backdrops; character frames (48 px) land close to it
 
         public static Sprite Background(int index)

@@ -68,6 +68,7 @@ namespace Dungeon
 
         public Room Viewing => viewing;
         public static bool SkipMenu;
+        public static string PendingName; // a new game was asked for: the scene reloads (so mode and difficulty apply) and starts with this name
 
         GameObject menu, help, researchPanel, achievePanel, speech, tooltip, ghost;
         bool started;
@@ -79,11 +80,12 @@ namespace Dungeon
         RectTransform researchList, minimap;
         readonly List<(Room r, Image img)> miniRooms = new();
         readonly Dictionary<GameObject, Card> cardTips = new();
+        readonly List<(Image img, Sprite[] frames)> handIcons = new();
 
         // A newcomer's line with its animated portrait, over the room view and the map.
         public void Speak(string folder, string who, string text)
         {
-            speechFrames = SpriteLib.Clip(folder, "Idle", "Idle_2", "Walk");
+            speechFrames = SpriteLib.Face(folder);
             speechText.text = $"<color=#ffd84a><b>{who}</b></color>\n«{text}»";
             speakUntil = Time.unscaledTime + 7f;
         }
@@ -142,6 +144,14 @@ namespace Dungeon
             ShowBlueprint();
             started = SkipMenu;
             SkipMenu = false;
+            if (PendingName != null)
+            {
+                g.managerName = PendingName;
+                PendingName = null;
+                StartTutorial();
+                g.Log($"<color=#ffd84a>Босс назначил нового менеджера подземелья: {g.managerName}.</color>");
+                Toast($"Добро пожаловать, {g.managerName}! Босс ждёт жертв.");
+            }
             ShowMenu(!started);
             GameSettings.Apply();
         }
@@ -409,8 +419,13 @@ namespace Dungeon
             RebuildTunnels();
 
             Label(blueprint, "~ КАРТА ПОДЗЕМЕЛЬЯ ~", 30, Ink, TextAnchor.MiddleCenter, new Vector2(0.3f, 0.94f), new Vector2(0.7f, 1f)).fontStyle = FontStyle.BoldAndItalic;
-            Label(blueprint, "<color=#c0281e>●</color> авантюристы  <color=#b07a00>●</color> бегут  <color=#2a7a2a>●</color> монстры", 20,
-                Ink, TextAnchor.MiddleRight, new Vector2(0.7f, 0.94f), new Vector2(0.975f, 1f));
+            var plate = Panel(blueprint, "LegendPlate", new Color(0.97f, 0.92f, 0.78f), new Vector2(0.705f, 0.948f), new Vector2(0.965f, 0.99f));
+            plate.raycastTarget = false;
+            var po = plate.gameObject.AddComponent<Outline>();
+            po.effectColor = Ink;
+            po.effectDistance = new Vector2(2, -2);
+            Label(plate.transform, "<color=#c0281e>●</color> авантюристы  <color=#b07a00>●</color> бегут  <color=#2a7a2a>●</color> монстры", 20,
+                Ink, TextAnchor.MiddleCenter, Vector2.zero, Vector2.one);
             var rose = Box(blueprint, "Compass", new Vector2(0.925f, 0.02f), new Vector2(0.925f, 0.02f)).gameObject.AddComponent<RawImage>();
             rose.texture = CompassTexture();
             rose.raycastTarget = false;
@@ -630,18 +645,17 @@ namespace Dungeon
             }, () => !started && SaveSystem.Exists);
             MenuButton("Новая игра", !SaveSystem.Exists ? green : new Color(0.3f, 0.36f, 0.2f), () =>
             {
-                started = true;
-                SaveSystem.Delete();
-                StartTutorial();
-                ShowMenu(false);
+                nameInput.text = Meta.LastName;
+                namePanel.SetActive(true);
+                nameInput.ActivateInputField();
             }, () => !started);
-            MenuButton("", new Color(0.36f, 0.28f, 0.4f), () => { Meta.Mode = (Meta.Mode + 1) % Meta.ModeNames.Length; RefreshMenuLabels(); }, () => !started);
+            MenuButton("", new Color(0.36f, 0.28f, 0.4f), () => { Meta.Mode = (Meta.Mode + 1) % Meta.ModeNames.Length; RefreshMenuLabels(); }, () => !started && Meta.Played);
             modeLabel = menuButtons[menuButtons.Count - 1].rt.GetComponentInChildren<Text>();
-            MenuButton("", new Color(0.36f, 0.28f, 0.4f), () => { Meta.Difficulty = (Meta.Difficulty + 1) % 3; RefreshMenuLabels(); }, () => !started);
+            MenuButton("", new Color(0.36f, 0.28f, 0.4f), () => { Meta.Difficulty = (Meta.Difficulty + 1) % 3; RefreshMenuLabels(); }, () => !started && Meta.Played);
             diffLabel = menuButtons[menuButtons.Count - 1].rt.GetComponentInChildren<Text>();
             MenuButton("Как играть", new Color(0.22f, 0.3f, 0.42f), () => help.SetActive(true), () => true);
             MenuButton("Исследования", new Color(0.3f, 0.2f, 0.42f), () => { RebuildResearch(); researchPanel.SetActive(true); }, () => true);
-            MenuButton("Достижения и рекорды", new Color(0.45f, 0.36f, 0.12f), () => { RebuildAchievements(); achievePanel.SetActive(true); }, () => true);
+            MenuButton("Достижения и рекорды", new Color(0.45f, 0.36f, 0.12f), () => { RebuildAchievements(); achievePanel.SetActive(true); }, () => Meta.Played);
             MenuButton("Настройки", new Color(0.3f, 0.32f, 0.36f), () => settingsPanel.SetActive(true), () => true);
             MenuButton("Начать заново", new Color(0.45f, 0.3f, 0.1f), () => { SaveSystem.Delete(); g.Restart(); }, () => started);
             MenuButton("Выход", new Color(0.42f, 0.12f, 0.12f), Quit, () => true);
@@ -650,11 +664,50 @@ namespace Dungeon
             BuildHelp(bg.transform);
             BuildSettings(bg.transform);
             BuildResearch(bg.transform);
+            BuildNameEntry(bg.transform);
             BuildAchievements(bg.transform);
             RefreshMenuLabels();
         }
 
         Text modeLabel, diffLabel;
+        GameObject namePanel;
+        InputField nameInput;
+
+        // "New game" first asks for the manager's name; then the scene reloads and the tutorial starts.
+        void BuildNameEntry(Transform parent)
+        {
+            var p = Framed(parent, "NameEntry", StoneDeep, new Vector2(0.3f, 0.32f), new Vector2(0.7f, 0.68f));
+            namePanel = p.gameObject;
+            Label(p.transform, "Новый менеджер подземелья", 36, Gold, TextAnchor.MiddleCenter, new Vector2(0.05f, 0.76f), new Vector2(0.95f, 0.94f)).fontStyle = FontStyle.Bold;
+            Label(p.transform, "Как вас зовут?", 22, Parchment, TextAnchor.MiddleCenter, new Vector2(0.05f, 0.62f), new Vector2(0.95f, 0.76f));
+            var field = Panel(p.transform, "Name", new Color(0.97f, 0.92f, 0.78f), new Vector2(0.12f, 0.38f), new Vector2(0.88f, 0.58f));
+            field.sprite = UiArt.Button;
+            field.type = Image.Type.Sliced;
+            var text = Label(field.transform, "", 30, Ink, TextAnchor.MiddleCenter, new Vector2(0.05f, 0.05f), new Vector2(0.95f, 0.95f));
+            text.supportRichText = false;
+            var hint = Label(field.transform, "введите имя", 30, new Color(Ink.r, Ink.g, Ink.b, 0.4f), TextAnchor.MiddleCenter, new Vector2(0.05f, 0.05f), new Vector2(0.95f, 0.95f));
+            nameInput = field.gameObject.AddComponent<InputField>();
+            nameInput.textComponent = text;
+            nameInput.placeholder = hint;
+            nameInput.characterLimit = 18;
+            nameInput.caretColor = Ink;
+            nameInput.customCaretColor = true;
+            nameInput.onSubmit.AddListener(_ => BeginNewGame());
+            Btn(p.transform, "Назад", new Color(0.35f, 0.3f, 0.28f), () => namePanel.SetActive(false), new Vector2(0.12f, 0.08f), new Vector2(0.46f, 0.28f), 24);
+            Btn(p.transform, "Начать", new Color(0.12f, 0.45f, 0.2f), BeginNewGame, new Vector2(0.54f, 0.08f), new Vector2(0.88f, 0.28f), 24);
+            namePanel.SetActive(false);
+        }
+
+        void BeginNewGame()
+        {
+            var name = nameInput.text.Trim();
+            if (name == "") name = "Безымянный";
+            Meta.LastName = name;
+            if (!Meta.Played) { Meta.Mode = 0; Meta.Difficulty = 1; GameSettings.TutorialDone = false; } // the first game is the plain one, with the tutorial
+            PendingName = name;
+            SaveSystem.Delete();
+            g.Restart();
+        }
 
         void RefreshMenuLabels()
         {
@@ -785,6 +838,7 @@ namespace Dungeon
             settingsPanel.SetActive(false);
             researchPanel.SetActive(false);
             achievePanel.SetActive(false);
+            namePanel.SetActive(false);
             RefreshMenuLabels();
             // Stack the buttons that apply right now, top to bottom, without gaps.
             var y = 0.575f;
@@ -953,6 +1007,7 @@ namespace Dungeon
 
             if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame && !menu.activeSelf && !g.inAuction && !g.gameOver) TogglePause();
             Hotkeys(Keyboard.current);
+            foreach (var (img, frames) in handIcons) if (img) Animate(img, frames);
             UpdateDrag(Mouse.current);
             UpdateTooltip(Mouse.current);
             speech.SetActive(Time.unscaledTime < speakUntil && !menu.activeSelf && open == Modal.None);
@@ -962,6 +1017,7 @@ namespace Dungeon
             {
                 if (help.activeSelf) help.SetActive(false);
                 else if (researchPanel.activeSelf) researchPanel.SetActive(false);
+                else if (namePanel.activeSelf) namePanel.SetActive(false);
                 else if (achievePanel.activeSelf) achievePanel.SetActive(false);
                 else if (settingsPanel.activeSelf) settingsPanel.SetActive(false);
                 else if (menu.activeSelf) { if (started) ShowMenu(false); }
@@ -973,7 +1029,7 @@ namespace Dungeon
 
         void Hotkeys(Keyboard kb)
         {
-            if (kb == null || menu.activeSelf || g.inAuction || g.gameOver || g.paused) return;
+            if (kb == null || menu.activeSelf || g.inAuction || g.gameOver || g.paused) return; // also keeps digits out of the name field
             for (var i = 0; i < 9; i++)
                 if (kb[Key.Digit1 + i].wasPressedThisFrame && i < g.hand.Count) g.Select(i);
             if (!kb.tabKey.wasPressedThisFrame || open != Modal.None) return;
@@ -1232,6 +1288,7 @@ namespace Dungeon
         {
             Clear(handRow);
             cardTips.Clear();
+            handIcons.Clear();
             if (g.hand.Count == 0)
             {
                 var t = Label(handRow, "Карт нет — вырастите монстров в Инкубаторе или купите ловушки и сокровища у Торговца.", 20, Color.gray, TextAnchor.MiddleLeft, Vector2.zero, Vector2.one);
@@ -1244,7 +1301,27 @@ namespace Dungeon
                 var card = g.hand[i];
                 var sel = idx == g.selected;
                 var b = Btn(handRow, "", sel ? Color.Lerp(card.Color, Color.white, 0.35f) : card.Color, () => g.Select(idx), Vector2.zero, Vector2.one, 12);
-                b.GetComponentInChildren<Text>().text = $"<size=20>{card.Title}</size>\n{card.Details}"; // the full card is also in the hover tooltip
+                var label = b.GetComponentInChildren<Text>();
+                label.text = card.Title; // stats are in the hover tooltip
+                label.fontSize = 20;
+                label.alignment = TextAnchor.LowerCenter;
+                label.rectTransform.anchorMin = new Vector2(0.04f, 0.05f);
+                label.rectTransform.anchorMax = new Vector2(0.96f, 0.45f);
+                var frames = card.kind switch
+                {
+                    CardKind.Monster => SpriteLib.Face(card.monster.folder),
+                    CardKind.Trap => SpriteLib.Clip("Trap", card.trap.id),
+                    _ => SpriteLib.Clip("Chest", card.treasure.id),
+                };
+                if (frames != null)
+                {
+                    var icon = Panel(b.transform, "Icon", Color.white, new Vector2(0.14f, 0.44f), new Vector2(0.86f, 0.95f));
+                    icon.preserveAspect = true;
+                    icon.raycastTarget = false;
+                    icon.sprite = frames[0];
+                    if (card.kind == CardKind.Monster) icon.color = card.attr switch { Attr.Fire => new Color(1f, 0.75f, 0.6f), Attr.Stone => new Color(0.75f, 0.78f, 0.9f), Attr.Troll => new Color(0.75f, 1f, 0.75f), _ => Color.white };
+                    handIcons.Add((icon, frames));
+                }
                 b.gameObject.AddComponent<LayoutElement>().preferredWidth = 106;
                 cardTips[b.gameObject] = card;
                 var drag = b.gameObject.AddComponent<UnityEngine.EventSystems.EventTrigger>();
@@ -1508,7 +1585,7 @@ namespace Dungeon
         void BuildGameOver()
         {
             modalTitle.text = "Игра окончена";
-            TextRow("Авантюристы слишком часто добирались до вашего кабинета. Босс уволил менеджера подземелья.", 60);
+            TextRow($"Авантюристы слишком часто добирались до вашего кабинета. Босс уволил менеджера подземелья {g.managerName}.", 60);
             TextRow($"Пройдено уровней: {g.level - 1}.   Жертв на последнем уровне: {g.kills}/{g.Goal}.");
             TextRow($"Счёт: <color=#ffd84a><b>{g.Score}</b></color>.   Души: <color=#c8a0ff><b>{Meta.Souls}</b></color> — потратьте их в «Исследованиях» главного меню.");
             var r = Row(64);
