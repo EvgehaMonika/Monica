@@ -1017,9 +1017,9 @@ namespace Dungeon
             introAura = Panel(intro.transform, "Aura", new Color(0.5f, 0.2f, 0.9f, 0.35f), new Vector2(0.02f, 0.12f), new Vector2(0.44f, 0.94f));
             introAura.sprite = UiArt.Glow;
             introAura.raycastTarget = false;
-            introLaplace = Panel(intro.transform, "Laplace", new Color(0.8f, 0.65f, 1f, 0f), new Vector2(0.06f, 0.18f), new Vector2(0.4f, 0.88f));
+            introLaplace = Panel(intro.transform, "Laplace", new Color(1f, 1f, 1f, 0f), new Vector2(0.06f, 0.18f), new Vector2(0.4f, 0.88f));
             introLaplace.preserveAspect = true;
-            laplaceFrames = SpriteLib.Clip("Wanderer Magican", "Idle", "Idle_2", "Walk");
+            laplaceFrames = SpriteLib.Clip("Laplace", "Idle");
             introText = Label(intro.transform, "", 30, Parchment, TextAnchor.MiddleLeft, new Vector2(0.44f, 0.25f), new Vector2(0.84f, 0.8f));
             introText.lineSpacing = 1.15f;
             Label(intro.transform, "щёлкните или нажмите пробел", 18, new Color(0.6f, 0.55f, 0.5f), TextAnchor.MiddleCenter, new Vector2(0.3f, 0.06f), new Vector2(0.7f, 0.11f));
@@ -1059,6 +1059,7 @@ namespace Dungeon
             StartTutorial();
             g.Log($"<color=#ffd84a>Лаплас нанял нового менеджера подземелья: {g.managerName}.</color>");
             Toast($"Добро пожаловать, {g.managerName}. Лаплас ждёт жертв.");
+            Speak("Laplace", "Лаплас", $"Не подведи меня, {g.managerName}. Камень ждёт.");
         }
 
         void Update()

@@ -10,6 +10,7 @@ Knight_1;5;0;16;24
 Knight_2;5;0;16;24
 Knight_3;5;0;16;24
 Kunoichi;18;0;9;24
+Laplace;9;0;29;48
 Lightning Mage;13;0;11;24
 Minotaur_1;4;0;29;35
 Minotaur_2;4;0;31;32
