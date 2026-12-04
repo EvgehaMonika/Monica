@@ -88,6 +88,7 @@ namespace Dungeon
         int dragCard = -1;
         RectTransform researchList, minimap;
         readonly List<(Room r, Image img)> miniRooms = new();
+        readonly List<Image> miniDots = new();
         readonly Dictionary<GameObject, Card> cardTips = new();
         readonly List<(Image img, Sprite[] frames)> handIcons = new();
 
@@ -1179,6 +1180,45 @@ namespace Dungeon
             for (; k < markers.Count; k++) markers[k].gameObject.SetActive(false);
         }
 
+        // Adventurers on the minimap, coloured as on the big map: a row in their room, or sliding along the corridor.
+        void UpdateMiniDots()
+        {
+            static Vector2 Mini(Vector2 pos) => new(0.08f + pos.x * 0.84f, 0.06f + pos.y * 0.84f);
+            var k = 0;
+            var perRoom = new Dictionary<Room, int>();
+            var total = new Dictionary<Room, int>();
+            foreach (var a in g.adventurers)
+                if (a && !a.Dead && !a.gone && !a.inTransit) { total.TryGetValue(a.room, out var t); total[a.room] = t + 1; }
+            foreach (var a in g.adventurers)
+            {
+                if (!a || a.Dead || a.gone) continue;
+                Vector2 at;
+                if (a.inTransit) at = Vector2.Lerp(Mini(g.rooms[a.transitFrom].pos), Mini(g.rooms[a.transitTo].pos), a.transitT / a.transitDur);
+                else
+                {
+                    perRoom.TryGetValue(a.room, out var n);
+                    perRoom[a.room] = n + 1;
+                    var inRow = Mathf.Min(5, total[a.room] - n / 5 * 5); // rows of five, each centred in the room cell
+                    at = Mini(a.room.pos) + new Vector2((n % 5 - (inRow - 1) / 2f) * 0.026f, -(n / 5) * 0.03f);
+                }
+                if (k >= miniDots.Count)
+                {
+                    var img = Box(minimap, "Dot", Vector2.zero, Vector2.zero).gameObject.AddComponent<Image>();
+                    img.sprite = SpriteLib.Circle;
+                    img.raycastTarget = false;
+                    img.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.8f);
+                    miniDots.Add(img);
+                }
+                var d = miniDots[k++];
+                d.gameObject.SetActive(true);
+                d.transform.SetAsLastSibling(); // over the room cells
+                d.color = DotColor(a);
+                d.rectTransform.anchorMin = d.rectTransform.anchorMax = at;
+                d.rectTransform.sizeDelta = Vector2.one * (a.cls.rich || a.cls.hero ? 11 : 8);
+            }
+            for (; k < miniDots.Count; k++) miniDots[k].gameObject.SetActive(false);
+        }
+
         // Red: adventurer, yellow: fleeing, big pulsing gold: the rich man.
         static Color DotColor(Adventurer a) => a.cls.hero ? Color.Lerp(new Color(0.8f, 0.3f, 1f), Color.white, Mathf.PingPong(Time.unscaledTime * 2f, 1f))
             : a.cls.rich ? Color.Lerp(new Color(1f, 0.85f, 0.2f), Color.white, Mathf.PingPong(Time.unscaledTime * 2f, 1f))
@@ -1263,6 +1303,7 @@ namespace Dungeon
                     : mr == r ? Gold
                     : mr.InBattle ? Color.Lerp(new Color(0.9f, 0.15f, 0.1f), Paper, Mathf.PingPong(Time.unscaledTime * 3f, 1f))
                     : Paper;
+            UpdateMiniDots();
 
             var mouse = Mouse.current;
             if (open == Modal.None && dragCard < 0 && mouse != null && mouse.leftButton.wasPressedThisFrame && !EventSystem.current.IsPointerOverGameObject())
