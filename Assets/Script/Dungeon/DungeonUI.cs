@@ -469,7 +469,14 @@ namespace Dungeon
             nOut.effectColor = Ink;
             nOut.effectDistance = new Vector2(2, -2);
             next.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(5, -5);
-            orderText = Label(blueprint, "", 20, new Color(0.42f, 0.1f, 0.55f), TextAnchor.MiddleLeft, new Vector2(0.022f, 0.94f), new Vector2(0.36f, 1f));
+            // on a paper plate like the legend: the burnt rim under it would swallow the text
+            var orderPlate = Panel(blueprint, "OrderPlate", new Color(0.97f, 0.92f, 0.78f), new Vector2(0.035f, 0.93f), new Vector2(0.262f, 0.99f)); // left of the toast, above the old well
+            orderPlate.raycastTarget = false;
+            var op = orderPlate.gameObject.AddComponent<Outline>();
+            op.effectColor = Ink;
+            op.effectDistance = new Vector2(2, -2);
+            orderText = Label(orderPlate.transform, "", 20, Ink, TextAnchor.MiddleCenter, new Vector2(0.03f, 0f), new Vector2(0.97f, 1f));
+            orderText.lineSpacing = 0.85f;
             nextPartyText = Label(next.transform, "", 15, Ink, TextAnchor.UpperLeft, new Vector2(0.06f, 0.08f), new Vector2(0.95f, 0.92f));
             var bf = Box(blueprint, "BlueprintFrame", Vector2.zero, Vector2.one).gameObject.AddComponent<Image>();
             bf.sprite = UiArt.Frame;
@@ -1136,7 +1143,7 @@ namespace Dungeon
             var size = blueprint.rect.size;
             nextPartyText.text = $"<color=#8a1a10><b>СЛЕДУЮЩИЙ ОТРЯД</b></color> · через {Mathf.Max(0, g.spawnTimer):0} с\n{g.NextPartyText()}\n" +
                                  $"<color=#8a1a10><b>СЛАВА:</b></color> {g.Fame} · {g.PartySizeMin}–{g.PartySizeMax} чел., ур. {g.PartyLevel}, раз в {g.SpawnInterval:0} с";
-            orderText.text = $"<b>ЗАКАЗ ЛАПЛАСА:</b> {g.OrderShort}";
+            orderText.text = $"<color=#8a1a10><b>ЗАКАЗ ЛАПЛАСА:</b></color>\n{g.OrderShort}";
             foreach (var (r, outline, label, group) in roomWidgets)
             {
                 group.gameObject.SetActive(!r.hidden);
