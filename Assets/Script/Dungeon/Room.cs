@@ -54,11 +54,11 @@ namespace Dungeon
         Vector3[] Cells => type switch
         {
             RoomType.Monster or RoomType.Boss => MonsterCells,
-            RoomType.Treasure => TreasureCells,
+            RoomType.Treasure or RoomType.Vault => TreasureCells,
             _ => new Vector3[0],
         };
 
-        int BaseCells => type switch { RoomType.Monster or RoomType.Boss => 6, RoomType.Treasure => 3, _ => 0 };
+        int BaseCells => type switch { RoomType.Monster or RoomType.Boss => 6, RoomType.Treasure => 3, RoomType.Vault => 5, _ => 0 };
         public bool CanExpand => slots.Length < Cells.Length;
         public int ExpandCost => 80 + 60 * (slots.Length - BaseCells);
 
@@ -68,7 +68,7 @@ namespace Dungeon
         {
             CardKind.Monster => type is RoomType.Monster or RoomType.Boss,
             CardKind.Trap => true,
-            _ => type == RoomType.Treasure,
+            _ => type is RoomType.Treasure or RoomType.Vault,
         };
 
         public string TypeName => type switch
@@ -76,7 +76,8 @@ namespace Dungeon
             RoomType.Entrance => "вход",
             RoomType.Monster => "комната монстров",
             RoomType.Treasure => "сокровищница",
-            _ => "логово менеджера",
+            RoomType.Boss => "приёмная — последний рубеж стражи",
+            _ => "кабинет: главные сокровища и пульт управления",
         };
 
         public void Build(int bg)
@@ -87,7 +88,7 @@ namespace Dungeon
             back.transform.SetParent(arena, false);
             back.sprite = SpriteLib.Background(bg);
             back.sortingOrder = -5000;
-            if (type == RoomType.Boss) ManagerNpc.Spawn(arena);
+            if (type == RoomType.Vault) ManagerNpc.Spawn(arena);
 
             slots = new Vector3[BaseCells];
             System.Array.Copy(Cells, slots, BaseCells);
@@ -320,18 +321,18 @@ namespace Dungeon
         public static ManagerNpc I;
         Anim anim;
         SpriteRenderer sr;
-        float target = -1.8f, waitUntil;
+        float target = 0f, waitUntil;
 
         public static void Spawn(Transform arena)
         {
             var go = new GameObject("Manager");
             go.transform.SetParent(arena, false);
-            go.transform.localPosition = new Vector3(-1.8f, -1.6f); // the free floor left of the guard cells, clear of the minimap
+            go.transform.localPosition = new Vector3(0f, -1.2f); // at the back, between the upper chests
             var body = new GameObject("Body");
             body.transform.SetParent(go.transform, false);
             body.transform.localScale = Vector3.one * 2f;
             var sr = body.AddComponent<SpriteRenderer>();
-            sr.sortingOrder = 1000 - Mathf.RoundToInt(-1.6f * 50);
+            sr.sortingOrder = 1000 - Mathf.RoundToInt(-1.2f * 50);
             var anim = body.AddComponent<Anim>();
             anim.Init("Hero", false, 1f);
             SpriteLib.AddShadow(go.transform, new Vector3(0, 0.06f), 1.1f);
@@ -349,7 +350,7 @@ namespace Dungeon
             if (Mathf.Abs(p.x - target) < 0.05f)
             {
                 waitUntil = Time.time + Random.Range(1.5f, 4f);   // stands and thinks, then paces again
-                target = Random.Range(-3.2f, -0.4f);
+                target = Random.Range(-1f, 1f);
                 return;
             }
             p.x = Mathf.MoveTowards(p.x, target, 0.9f * Time.deltaTime);

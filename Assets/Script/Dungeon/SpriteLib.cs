@@ -155,7 +155,7 @@ namespace Dungeon
                         var inX = (x + shift) % tileW;
                         if (inY == 0 || inX == 0) c = floorStone * 0.35f;
                         else c = floorStone * (0.78f + 0.25f * Hash(tx, row, variant) + 0.06f * Hash(x, y, 3) + (inY == 1 || inX == 1 ? 0.12f : 0f));
-                        c *= Mathf.Lerp(0.7f, 1f, d / 96f) * (rowH > 0 ? 1f : 1f);
+                        c *= Mathf.Lerp(0.85f, 1f, d / 96f);
                     }
                     // dirt of the variant
                     var n = Hash(x / 3, y / 3, variant + 11);
@@ -164,7 +164,7 @@ namespace Dungeon
                     if (variant == 4 && y < floorTop && Hash(x / 12, y / 5, 9) > 0.93f) c = Color.Lerp(c, new Color(0.2f, 0.28f, 0.4f), 0.5f);
                     if (y < floorTop && Hash(x / 4, y / 3, variant + 21) > 0.985f) c = Color.Lerp(c, new Color(0.3f, 0.03f, 0.03f), 0.6f); // old blood on the flags
                     // warm torch light and a dark vignette
-                    var light = 0.32f;
+                    var light = y < floorTop ? 0.72f : 0.32f; // the floor gets the torches' spill, as bright as the lit wall
                     foreach (var t in torches)
                     {
                         var dist = Vector2.Distance(new Vector2(x, y * 1.3f), new Vector2(t.x, t.y * 1.3f));

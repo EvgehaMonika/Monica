@@ -226,7 +226,7 @@ namespace Dungeon
             for (var i = 0; i < room.slots.Length; i++)
             {
                 if (passed.Contains(i) || openingSlot >= 0 || Mathf.Abs(Pos.x - room.slots[i].x) > 0.4f || Mathf.Abs(Pos.y - room.slots[i].y) > 0.6f) continue;
-                if (room.type == RoomType.Treasure && !fleeing && room.treasures[i] != null)
+                if (room.type is RoomType.Treasure or RoomType.Vault && !fleeing && room.treasures[i] != null)
                 {
                     openingSlot = i; // stops and pries the lid open before taking it
                     openUntil = Time.time + OpenTime;
@@ -311,7 +311,7 @@ namespace Dungeon
 
         Vector3? TreasureAhead()
         {
-            if (room.type != RoomType.Treasure) return null;
+            if (room.type is not (RoomType.Treasure or RoomType.Vault)) return null;
             Vector3? best = null;
             for (var i = 0; i < room.slots.Length; i++)
                 if (room.treasures[i] != null && room.slots[i].x > Pos.x - 0.3f && (best == null || room.slots[i].x < best.Value.x))

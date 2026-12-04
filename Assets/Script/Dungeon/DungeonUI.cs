@@ -258,6 +258,7 @@ namespace Dungeon
             RoomType.Monster => new Color(0.62f, 0.16f, 0.16f),
             RoomType.Treasure => new Color(0.66f, 0.5f, 0.1f),
             RoomType.Boss => new Color(0.3f, 0.05f, 0.14f),
+            RoomType.Vault => new Color(0.36f, 0.2f, 0.45f),
             _ => new Color(0.1f, 0.45f, 0.52f),
         };
 
@@ -1208,7 +1209,8 @@ namespace Dungeon
             var s = r.type switch
             {
                 RoomType.Monster => $"монстры {r.MonsterCount()}/{r.slots.Length}",
-                RoomType.Boss => $"здесь менеджер · стража {r.MonsterCount()}/{r.slots.Length}",
+                RoomType.Boss => $"последний рубеж · стража {r.MonsterCount()}/{r.slots.Length}",
+                RoomType.Vault => $"здесь менеджер · казна {r.Count(r.treasures)}/{r.slots.Length}",
                 RoomType.Treasure => $"сокровища {r.Count(r.treasures)}/{r.slots.Length}",
                 _ => "сюда входят авантюристы",
             };

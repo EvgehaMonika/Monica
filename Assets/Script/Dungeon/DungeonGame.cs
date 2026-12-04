@@ -144,21 +144,26 @@ namespace Dungeon
             // name, type, blueprint position, rooms below it. The layout is fixed: the manager can't change it.
             var defs = new (string name, RoomType type, Vector2 pos, int[] next)[]
             {
+                // tiers II and III are all monsters: whatever way a party takes, its first two rooms are a fight
                 ("Вход", RoomType.Entrance, new Vector2(0.50f, 0.86f), new[] { 1, 2, 3 }),
                 ("Зал стражи", RoomType.Monster, new Vector2(0.18f, 0.68f), new[] { 4 }),
                 ("Караульня", RoomType.Monster, new Vector2(0.50f, 0.68f), new[] { 4, 5 }),
-                ("Малый тайник", RoomType.Treasure, new Vector2(0.82f, 0.68f), new[] { 5 }),
+                ("Сторожка", RoomType.Monster, new Vector2(0.82f, 0.68f), new[] { 5 }),
                 ("Казармы", RoomType.Monster, new Vector2(0.32f, 0.49f), new[] { 6, 7 }),
-                ("Склеп", RoomType.Treasure, new Vector2(0.70f, 0.49f), new[] { 7 }),
-                ("Пыточная", RoomType.Monster, new Vector2(0.18f, 0.30f), new[] { 8 }),
-                ("Логово", RoomType.Monster, new Vector2(0.58f, 0.30f), new[] { 8 }),
-                ("Тронный зал", RoomType.Monster, new Vector2(0.38f, 0.11f), new[] { 9 }),
-                ("Кабинет менеджера", RoomType.Boss, new Vector2(0.78f, 0.11f), new int[0]),
+                ("Логово", RoomType.Monster, new Vector2(0.70f, 0.49f), new[] { 7, 8 }),
+                // tier IV: the bait, chests between the torture chamber and the shaft
+                ("Пыточная", RoomType.Monster, new Vector2(0.17f, 0.30f), new[] { 9 }),
+                ("Склеп", RoomType.Treasure, new Vector2(0.39f, 0.30f), new[] { 9 }),
+                ("Малый тайник", RoomType.Treasure, new Vector2(0.83f, 0.30f), new[] { 9 }),
+                // tier V: the throne hall, the antechamber's last guard, then the manager's office with the main treasure
+                ("Тронный зал", RoomType.Monster, new Vector2(0.40f, 0.11f), new[] { 10 }),
+                ("Приёмная", RoomType.Boss, new Vector2(0.62f, 0.11f), new[] { 11 }),
+                ("Кабинет менеджера", RoomType.Vault, new Vector2(0.84f, 0.11f), new int[0]),
                 ("Глубокая пещера", RoomType.Monster, new Vector2(0.50f, 0.49f), new[] { 7 }),
-                ("Старая шахта", RoomType.Monster, new Vector2(0.86f, 0.30f), new[] { 8 }),
+                ("Старая шахта", RoomType.Monster, new Vector2(0.61f, 0.30f), new[] { 9 }),
             };
             // The last two are built later by the manager: (room, rooms leading into it, price).
-            var extra = new (int room, int[] from, int cost)[] { (10, new[] { 2 }, 300), (11, new[] { 5 }, 450) };
+            var extra = new (int room, int[] from, int cost)[] { (12, new[] { 2 }, 300), (13, new[] { 5 }, 450) };
             for (var i = 0; i < defs.Length; i++)
             {
                 var r = new Room { index = i, name = defs[i].name, type = defs[i].type, pos = defs[i].pos, next = defs[i].next };
@@ -174,10 +179,10 @@ namespace Dungeon
             }
             // Room properties: fixed in the classic game, shuffled over the rooms in a run.
             var effects = new[] { "damp", "crypt", "torture", "mine" };
-            int[] homes = { 10, 5, 6, 11 };
+            int[] homes = { 12, 7, 6, 13 };
             if (Meta.Run)
             {
-                var candidates = new List<int> { 1, 2, 3, 4, 5, 6, 7, 8, 10, 11 };
+                var candidates = new List<int> { 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13 };
                 for (var i = 0; i < homes.Length; i++)
                 {
                     var k = Random.Range(0, candidates.Count);
@@ -245,7 +250,7 @@ namespace Dungeon
                 if (adv.Count == 0) continue;
                 var r = adv[0].room;
                 if (adv.Exists(a => a.inTransit || !a.atExit || a.room != r)) continue;
-                if (r.type == RoomType.Boss) { ReachedManager(p, adv); continue; }
+                if (r.type == RoomType.Vault) { ReachedManager(p, adv); continue; } // got through the office with the loot
                 var next = ChooseNext(p, r);
                 var slowest = float.MaxValue;
                 foreach (var a in adv) slowest = Mathf.Min(slowest, a.speed);

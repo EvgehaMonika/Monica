@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Dungeon
 {
-    public enum RoomType { Entrance, Monster, Treasure, Boss }
+    public enum RoomType { Entrance, Monster, Treasure, Boss, Vault } // Boss: the guarded antechamber; Vault: the manager's office
     public enum CardKind { Monster, Trap, Treasure }
     public enum Attr { None, Fire, Stone, Troll }
     public enum Role { Tank, Melee, Archer, Mage, Healer, Rogue, Leader }
