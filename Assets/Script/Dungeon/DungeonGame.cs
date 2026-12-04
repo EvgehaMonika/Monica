@@ -60,6 +60,14 @@ namespace Dungeon
         public string managerName = "Менеджер";
         public int stolenThisLevel, totalKills, wrathPower;
         public float monsterAura;                              // boss perk: extra damage for every monster
+        public float deadline;                                 // Laplace's patience for this level, seconds
+        public float darkCd, summonCd, caveCd;                 // control point cooldowns
+        public float DeadlineFor(int lvl) => 240f + 30f * lvl;
+        public Room Vault => rooms.Find(r => r.type == RoomType.Vault);
+        public int VaultCount { get { var v = Vault; return v != null ? v.Count(v.treasures) : 0; } }
+        public float CdMul => Mathf.Max(0.5f, 1f - 0.1f * VaultCount); // the vault's gold speeds up the control point
+        // A soul that died greedy, holding a chest or among the treasure, weighs double on Laplace's scales.
+        public static int SoulWorth(Adventurer a) => Worth(a.cls, a.level) * (a.carried.Count > 0 || a.room != null && a.room.type is RoomType.Treasure or RoomType.Vault ? 2 : 1);
         public static int PrisonMax => 3 + Meta.Level("prison");
         bool bossPartyPending;
         public readonly List<(string title, string desc, Action apply)> rewards = new(); // pick one after a level
@@ -179,6 +187,7 @@ namespace Dungeon
         {
             money = Meta.StartMoney; // set here: the scene keeps an old serialized value of the field
             lives = Meta.Run ? 2 : 3;
+            deadline = DeadlineFor(1);
             BuildRooms();
             RollOrder();
             RollNextParty();
@@ -320,7 +329,13 @@ namespace Dungeon
             var dt = Time.deltaTime;
             if (dt <= 0) return;
 
-            if (!tutorialHold) spawnTimer -= dt;
+            if (!tutorialHold)
+            {
+                spawnTimer -= dt;
+                deadline -= dt;
+                if (deadline <= 0) { DeadlineMissed(); if (gameOver) return; }
+            }
+            darkCd -= dt; summonCd -= dt; caveCd -= dt;
             saveTimer -= dt;
             if (saveTimer <= 0) { saveTimer = 60f; SaveSystem.Save(this); }
             if (spawnTimer <= 0)
@@ -333,7 +348,8 @@ namespace Dungeon
             if (eventTimer <= 0) { eventTimer = Random.Range(70f, 110f); RandomEvent(); }
 
             if (money >= 1000) Achieve("miser");
-            popularity = Mathf.Max(0, popularity + (Interest > 1f ? (Interest - 1f) * 0.02f : -0.05f) * dt);
+            // fame fades in proportion to itself; only treasure on show (and survivors' tales) keep it up
+            popularity = Mathf.Max(0, popularity + ((Interest - 1f) * 0.05f - 0.02f - popularity * 0.003f) * dt);
 
             foreach (var slot in incubator)
             {
@@ -363,6 +379,7 @@ namespace Dungeon
                 if (adv.Exists(a => a.inTransit || !a.atExit || a.room != r)) continue;
                 if (r.type == RoomType.Vault) { ReachedManager(p, adv); continue; } // got through the office with the loot
                 var next = ChooseNext(p, r);
+                if (rooms[next].Blocked) continue; // the only way on is buried: they wait and dig
                 var slowest = float.MaxValue;
                 foreach (var a in adv) slowest = Mathf.Min(slowest, a.speed);
                 foreach (var a in adv) StartTransit(a, r.index, next, 6f / slowest);
@@ -554,6 +571,7 @@ namespace Dungeon
             {
                 var room = rooms[n];
                 var score = Random.value * 1.2f;
+                if (room.Blocked) score -= 100f;
                 var greed = p.goal == Dungeon.Goal.Greed ? 1f : p.goal == Dungeon.Goal.Raid ? 0f : 0.3f;
                 score += room.Count(room.treasures) * greed; // they hear the chests clink
                 if (p.known.TryGetValue(n, out var s))
@@ -630,10 +648,20 @@ namespace Dungeon
             money -= stolen;
             stolenThisLevel += stolen;
             ManagerNpc.Flinch();
-            Log($"<color=#ff6060>Отряд ворвался в кабинет менеджера и украл {stolen} мон.! Осталось жизней: {lives}</color>");
+            var vault = Vault;
+            var chests = 0;
+            for (var i = 0; i < vault.treasures.Length; i++)
+                if (vault.treasures[i] != null) { vault.treasures[i] = null; chests++; }
+            if (chests > 0) { vault.RefreshViews(); popularity += chests * 3f; }
+            Log($"<color=#ff6060>Отряд ворвался в кабинет менеджера и украл {stolen} мон." + (chests > 0 ? $" и {chests} сундук. из казны" : "") + $"! Осталось жизней: {lives}</color>");
             foreach (var a in adv) Escape(a, "добрался до менеджера");
             Summary(p, $"прорвался к менеджеру и украл {stolen} мон.");
             if (lives > 0) return;
+            GameOver();
+        }
+
+        void GameOver()
+        {
             gameOver = true;
             Meta.AddScore(Score, level, managerName);
             Meta.Played = true;
@@ -646,9 +674,10 @@ namespace Dungeon
 
         public void OnAdventurerKilled(Adventurer a)
         {
-            var worth = Worth(a.cls, a.level);
+            var worth = SoulWorth(a);
             kills += worth;
-            if (worth > 1) FloatText.Spawn(a, $"+{worth} силы", new Color(0.85f, 0.4f, 1f), 1.1f);
+            var greedy = worth > Worth(a.cls, a.level);
+            if (worth > 1) FloatText.Spawn(a, greedy ? $"+{worth} силы · жадная душа" : $"+{worth} силы", greedy ? new Color(1f, 0.8f, 0.2f) : new Color(0.85f, 0.4f, 1f), 1.1f);
             if (Time.time - a.lastTrapHit < 0.6f) OrderProgress("traps");
             OrderProgress("worthy", worth);
             totalKills++;
@@ -715,12 +744,76 @@ namespace Dungeon
             Notify();
         }
 
+        void DeadlineMissed()
+        {
+            lives--;
+            ManagerNpc.Flinch();
+            ui.Shake(0.5f);
+            Sfx.Trap();
+            if (lives <= 0) { Log("<color=#ff6060>Лаплас потерял терпение. Менеджер уволен.</color>"); GameOver(); return; }
+            deadline = 180f;
+            Event($"Срок вышел! Лаплас забирает жизнь. Осталось: {lives}. Новый срок — 3 минуты");
+        }
+
+        // ---------- control point: works from the manager's office, stronger with more gold in the vault ----------
+
+        public bool CanDark(Room r) => darkCd <= 0 && r.HasAdventurers();
+        public bool CanSummon(Room r) => summonCd <= 0 && VaultCount >= 1 && r.HasAdventurers();
+        public bool CanCave(Room r) => caveCd <= 0 && VaultCount >= 2 && r.type is RoomType.Monster or RoomType.Treasure or RoomType.Boss && !r.locked;
+
+        public void Darkness(Room r)
+        {
+            if (!CanDark(r)) return;
+            darkCd = 45f * CdMul;
+            foreach (var a in adventurers.ToArray())
+                if (a && !a.Dead && !a.inTransit && a.room == r)
+                {
+                    FloatText.Spawn(a, "ТЬМА", new Color(0.6f, 0.4f, 1f), 0.9f);
+                    a.Scare(25 + 10 * VaultCount);
+                }
+            TrapFx.Burst(r.arena, Vector3.zero, new Color(0.1f, 0f, 0.2f, 0.8f), 24, 0.5f, 4f, 0.6f);
+            ui.Shake(0.3f);
+            Log($"<color=#b080ff>Тьма накрыла «{r.name}»</color>");
+            Notify();
+        }
+
+        public void SummonGuard(Room r)
+        {
+            if (!CanSummon(r)) return;
+            summonCd = 50f * CdMul;
+            var n = 1 + VaultCount / 2;
+            for (var k = 0; k < n; k++)
+            {
+                var at = new Vector3(Random.Range(-4f, 4f), Random.Range(-2f, 1f), 0);
+                var m = new GameObject("Summoned").AddComponent<Monster>();
+                m.Setup(r, -1, DB.Monster(level >= 5 ? "skel_a" : "skel_w"), Attr.None, 1f, Mathf.Min(3, level / 3), 0, at);
+                m.summoned = true; // fights while there is someone to fight, then crumbles
+                TrapFx.Burst(r.arena, at, new Color(0.7f, 0.9f, 1f, 0.8f), 10, 0.25f, 2.5f, 0.3f);
+            }
+            Log($"<color=#9cf>Из казны поднялись стражи ({n}) в «{r.name}»</color>");
+            Notify();
+        }
+
+        public void CaveIn(Room r)
+        {
+            if (!CanCave(r)) return;
+            caveCd = 60f * CdMul;
+            r.blockedUntil = Time.time + 15f + 5f * VaultCount;
+            foreach (var a in adventurers.ToArray())
+                if (a && !a.Dead && !a.inTransit && a.room == r) a.TakeHit(8 + 3 * level, true);
+            TrapFx.Burst(r.arena, new Vector3(0, 2f), new Color(0.45f, 0.38f, 0.3f, 0.9f), 30, 0.4f, 5f, 0.5f);
+            Sfx.Trap();
+            ui.Shake(0.7f);
+            Log($"<color=#d0a070>Обвал завалил вход в «{r.name}» на {r.blockedUntil - Time.time:0} с</color>");
+            Notify();
+        }
+
         // ---------- prison ----------
 
         public bool Capture(Adventurer a)
         {
             if (prisoners.Count >= PrisonMax) return false;
-            prisoners.Add(new Prisoner { name = a.name, gear = a.gear, level = a.level, worth = Worth(a.cls, a.level) });
+            prisoners.Add(new Prisoner { name = a.name, gear = a.gear, level = a.level, worth = SoulWorth(a) });
             OrderProgress("prison");
             if (a.cls == DB.Prince) Achieve("prince");
             if (prisoners.Count >= PrisonMax) Achieve("jailer");
@@ -1035,6 +1128,7 @@ namespace Dungeon
             level++;
             kills = 0;
             wrath = level >= 4 ? 2 : 1;
+            deadline = DeadlineFor(level);
             trapStats.Clear();
             roomStats.Clear();
             stolenThisLevel = 0;

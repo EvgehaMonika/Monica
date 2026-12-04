@@ -62,7 +62,8 @@ namespace Dungeon
         Text stats, logText, roomInfo, pauseLabel, pausedBanner, modalTitle, nextPartyText, orderText, toastText, expandLabel;
         Button modalClose, expandBtn, wrathBtn, traderBtn, speedBtn;
         GameObject pauseOverlay;
-        Text wrathLabel;
+        Text wrathLabel, darkLabel, summonLabel, caveLabel;
+        Button darkBtn, summonBtn, caveBtn;
         GameObject toastPanel;
         float toastUntil, shake;
 
@@ -510,6 +511,12 @@ namespace Dungeon
             expandLabel = expandBtn.GetComponentInChildren<Text>();
             wrathBtn = Btn(roomView, "", new Color(0.55f, 0.1f, 0.1f), () => g.BossWrath(viewing), new Vector2(0.005f, 0.36f), new Vector2(0.3f, 0.42f), 18);
             wrathLabel = wrathBtn.GetComponentInChildren<Text>();
+            darkBtn = Btn(roomView, "", new Color(0.25f, 0.12f, 0.4f), () => g.Darkness(viewing), new Vector2(0.005f, 0.29f), new Vector2(0.1f, 0.35f), 14);
+            summonBtn = Btn(roomView, "", new Color(0.15f, 0.3f, 0.4f), () => g.SummonGuard(viewing), new Vector2(0.105f, 0.29f), new Vector2(0.2f, 0.35f), 14);
+            caveBtn = Btn(roomView, "", new Color(0.4f, 0.3f, 0.15f), () => g.CaveIn(viewing), new Vector2(0.205f, 0.29f), new Vector2(0.3f, 0.35f), 14);
+            darkLabel = darkBtn.GetComponentInChildren<Text>();
+            summonLabel = summonBtn.GetComponentInChildren<Text>();
+            caveLabel = caveBtn.GetComponentInChildren<Text>();
             Label(roomView, "Выберите карту внизу и нажмите на светящуюся ячейку (ловушку — в любое место пола).\nНажмите на поставленное, чтобы забрать обратно в руку.", 18,
                 new Color(1, 1, 1, 0.9f), TextAnchor.UpperRight, new Vector2(0.4f, 0.9f), new Vector2(0.995f, 0.995f)).gameObject.AddComponent<Shadow>();
 
@@ -805,7 +812,9 @@ namespace Dungeon
                 "• Лаплас считает <b>силу жертв</b>: нищий стоит 1, авантюрист — 1 + уровень, герой — 10. Без славы придут одни нищие, и уровень не пройти.\n" +
                 "• <b>Ловушки</b>: не больше двух на комнату (на входе — трёх), у каждой свои заряды, после срабатывания нужна перезарядка. Отряд запоминает ловушку, на которую наступил, а ниндзя их обезвреживает.\n" +
                 "• У каждого отряда своя <b>цель</b>: жадные идут к сундукам, искатели славы — в бой, осторожные обходят опасное, разведчики — в неизведанное, налётчики — прямо к менеджеру. Со временем открываются <b>новые входы и ходы</b>.\n" +
-                "• Наберите нужное число <b>жертв</b> — получите зарплату, аукцион и <b>дар Лапласа</b> на выбор. Три прорыва к менеджеру — и вас уволят.\n" +
+                "• Наберите нужное число <b>жертв</b> до конца <b>срока</b> — получите зарплату, аукцион и <b>дар Лапласа</b>. Не успели — Лаплас забирает жизнь. Прорыв к менеджеру тоже стоит жизни.\n" +
+                "• <b>Жадная душа</b>: убитый с сундуком в руках или среди сокровищ стоит вдвое больше силы. Слава без сундуков на виду тает.\n" +
+                "• <b>Казна в кабинете</b>: каждый сундук там ускоряет ловушки, усиливает монстров и пульт. Пульт в комнате: <b>Тьма</b> пугает, <b>Призыв</b> (1+ сундук) поднимает стражей, <b>Обвал</b> (2+) заваливает вход. Прорвавшийся отряд уносит всю казну.\n" +
                 "• У некоторых комнат есть <b>свойства</b>: сырость, проклятый склеп, стоны пыточной, золотая жила. Монстры одного вида сильнее вместе, а босс-зверь ведёт остальных.\n" +
                 "• Каждый пятый уровень приходит <b>особый отряд</b>: паладин рушит ловушки, король воров их обходит.\n" +
                 "• За жертвы копятся <b>души</b> — тратьте их в «Исследованиях». Режим <b>Забег</b>: свойства комнат случайны, две жизни.\n" +
@@ -1087,7 +1096,7 @@ namespace Dungeon
         void Update()
         {
             if (intro) { UpdateIntro(); return; }
-            stats.text = $"Монеты: <color=#ffd84a>{g.money}</color>  Сила жертв: {g.kills}/{g.Goal}  Ур. {g.level}  Популярность: {g.popularity:0}  " +
+            stats.text = $"Монеты: <color=#ffd84a>{g.money}</color>  Сила жертв: {g.kills}/{g.Goal}  <color={(g.deadline < 60 ? "#ff5050" : "#e8d8b0")}>Срок {(int)Mathf.Max(0, g.deadline) / 60}:{(int)Mathf.Max(0, g.deadline) % 60:00}</color>  Ур. {g.level}  Популярность: {g.popularity:0}  " +
                          $"Интерес: {g.Interest:0.#}  Слухи: {g.rumors.Count}  Жизни: {g.lives}  Пленники: {g.prisoners.Count}/{DungeonGame.PrisonMax}  Добыча: {g.loot.Count}  Отряд через: {Mathf.Max(0, g.spawnTimer):0} с";
             pauseLabel.text = g.paused ? "Продолжить" : "Пауза";
             pauseOverlay.SetActive(g.paused);
@@ -1268,6 +1277,7 @@ namespace Dungeon
                 _ => "сюда входят авантюристы",
             };
             if (r.traps.Count > 0) s += $"  <color=#5a2a8a>· ловушки {r.traps.Count}</color>";
+            if (r.Blocked) s += $"  <color=#8a4a00>· завалено {r.blockedUntil - Time.time:0} с</color>";
             if (g.rumors.ContainsKey(r.index)) s += "  <color=#a04a00>· слухи</color>";
             if (r.effect != null) s += $"\n<color=#5a2a7a><i>{Room.EffectName(r.effect)}</i></color>";
             return s;
@@ -1288,6 +1298,8 @@ namespace Dungeon
                 t.view.color = t.Ready ? Color.white : new Color(0.55f, 0.55f, 0.6f); // dim while it re-arms
             }
             s += $"<color=#9a9a9a>ловушек {r.traps.Count}/{r.TrapMax}</color>\n";
+            if (r.Blocked) s += $"<color=#d0a070>Вход завален ещё {r.blockedUntil - Time.time:0} с</color>\n";
+            if (r.type == RoomType.Vault) s += $"<color=#ffd84a>Казна: {g.VaultCount} сундук. — перезарядка ловушек быстрее на {25 * g.VaultCount}%, монстры +{5 * g.VaultCount}% урона, пульт на {Mathf.RoundToInt((1 - g.CdMul) * 100)}% быстрее. При прорыве казну унесут!</color>\n";
             for (var i = 0; i < r.slots.Length; i++)
             {
                 if (r.treasures[i] != null) s += $"• сокровище «{r.treasures[i].name}» (ячейка {i + 1})\n";
@@ -1309,6 +1321,13 @@ namespace Dungeon
             roomInfo.text = s;
             wrathLabel.text = g.wrath > 0 ? $"Гнев Лапласа (зарядов: {g.wrath})" : "Гнев Лапласа — заряд на следующем уровне";
             wrathBtn.interactable = g.wrath > 0 && r.HasAdventurers();
+            var v = g.VaultCount;
+            darkLabel.text = g.darkCd > 0 ? $"Тьма\n<size=12>{g.darkCd:0} с</size>" : "Тьма\n<size=12>напугать всех</size>";
+            summonLabel.text = v < 1 ? "Призыв\n<size=12>нужен 1 сундук в кабинете</size>" : g.summonCd > 0 ? $"Призыв\n<size=12>{g.summonCd:0} с</size>" : $"Призыв\n<size=12>стражей: {1 + v / 2}</size>";
+            caveLabel.text = v < 2 ? "Обвал\n<size=12>нужно 2 сундука в кабинете</size>" : g.caveCd > 0 ? $"Обвал\n<size=12>{g.caveCd:0} с</size>" : $"Обвал\n<size=12>завал на {15 + 5 * v} с</size>";
+            darkBtn.interactable = g.CanDark(r);
+            summonBtn.interactable = g.CanSummon(r);
+            caveBtn.interactable = g.CanCave(r);
             expandBtn.gameObject.SetActive(r.CanExpand);
             if (r.CanExpand)
             {

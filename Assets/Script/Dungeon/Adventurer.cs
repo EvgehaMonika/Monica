@@ -239,7 +239,7 @@ namespace Dungeon
                 }
                 DungeonGame.I.TrapFlash(room, t);
                 lastTrapHit = Time.time;
-                t.readyAt = Time.time + 2.5f;
+                t.readyAt = Time.time + 2.5f / (1f + 0.25f * DungeonGame.I.VaultCount); // gold in the vault oils the springs
                 if (--t.charges <= 0)
                 {
                     DungeonGame.I.Log($"Ловушка «{trap.name}» в «{room.name}» сломалась");

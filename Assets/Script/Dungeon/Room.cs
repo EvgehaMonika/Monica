@@ -13,6 +13,8 @@ namespace Dungeon
         public RoomType type;
         public Vector2 pos;        // centre on the blueprint, 0..1
         public int[] next;         // rooms one level deeper
+        public float blockedUntil;  // a cave-in keeps parties out until then
+        public bool Blocked => Time.time < blockedUntil;
         public bool locked;        // not built yet: shown dim on the blueprint, adventurers can't reach it
         public bool hidden;        // opens by itself at a later level: not on the map until then
         public int[] linkFrom;     // rooms that get a corridor to this one once it is built

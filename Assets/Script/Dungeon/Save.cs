@@ -58,7 +58,7 @@ namespace Dungeon
         class SaveData
         {
             public int money, kills, level, lives, wrath, mode, difficulty, totalKills, wrathPower;
-            public float monsterAura;
+            public float monsterAura, deadline;
             public string managerName;
             public float popularity;
             public int[] resources = new int[3];
@@ -78,7 +78,7 @@ namespace Dungeon
         public static void Save(DungeonGame g)
         {
             var d = new SaveData { money = g.money, kills = g.kills, level = g.level, lives = g.lives, wrath = g.wrath, popularity = g.popularity,
-                mode = Meta.Mode, difficulty = Meta.Difficulty, totalKills = g.totalKills, wrathPower = g.wrathPower, monsterAura = g.monsterAura, managerName = g.managerName };
+                mode = Meta.Mode, difficulty = Meta.Difficulty, totalKills = g.totalKills, wrathPower = g.wrathPower, monsterAura = g.monsterAura, deadline = g.deadline, managerName = g.managerName };
             for (var i = 0; i < 3; i++) d.resources[i] = g.resources[(Attr)(i + 1)];
             d.unlocked.AddRange(g.unlocked);
             foreach (var c in g.hand)
@@ -118,6 +118,7 @@ namespace Dungeon
             Meta.Mode = d.mode; Meta.Difficulty = d.difficulty;
             if (!string.IsNullOrEmpty(d.managerName)) g.managerName = d.managerName;
             g.totalKills = d.totalKills; g.wrathPower = d.wrathPower; g.monsterAura = d.monsterAura;
+            g.deadline = d.deadline > 0 ? d.deadline : g.DeadlineFor(d.level);
             for (var i = 0; i < 3; i++) g.resources[(Attr)(i + 1)] = d.resources[i];
             g.unlocked.Clear();
             g.unlocked.UnionWith(d.unlocked);
