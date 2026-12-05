@@ -1,0 +1,29 @@
+Blue_Slime;14;0;18;12
+Fire Wizard;12;0;13;25
+Gorgon_1;7;0;25;32
+Gorgon_2;12;0;24;32
+Gorgon_3;9;0;24;32
+Green_Slime;14;0;18;12
+Hero;16;0;16;26
+Karasu_tengu;9;0;30;33
+Kitsune;9;0;20;30
+Knight_1;5;0;16;24
+Knight_2;5;0;16;24
+Knight_3;5;0;16;24
+Kunoichi;18;0;9;24
+Laplace;9;0;29;48
+Lightning Mage;13;0;11;24
+Minotaur_1;4;0;29;35
+Minotaur_2;4;0;31;32
+Minotaur_3;8;0;29;35
+Ninja_Monk;15;0;18;36
+Ninja_Peasant;13;0;18;34
+Red_Slime;14;0;18;12
+Samurai;0;0;21;26
+Samurai_Archer;13;0;18;38
+Samurai_Commander;10;0;21;35
+Skeleton_Archer;17;0;14;24
+Skeleton_Spearman;16;0;11;31
+Skeleton_Warrior;14;0;20;22
+Wanderer Magican;11;0;20;25
+Yamabushi_tengu;7;0;30;36
