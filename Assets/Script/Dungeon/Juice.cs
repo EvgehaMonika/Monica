@@ -72,8 +72,8 @@ namespace Dungeon
 
         static void Play(string name, float dur, Func<float, float> wave, float volume, float minGap = 0.05f)
         {
-            if (last.TryGetValue(name, out var l) && Time.unscaledTime - l < minGap) return;
-            last[name] = Time.unscaledTime;
+            if (last.TryGetValue(name, out var l) && Clock.Unscaled - l < minGap) return;
+            last[name] = Clock.Unscaled;
             if (!src)
             {
                 src = new GameObject("Sfx").AddComponent<AudioSource>();
@@ -144,7 +144,7 @@ namespace Dungeon
                 battle.volume = 0;
                 battle.Play();
             }
-            battleMix = Mathf.MoveTowards(battleMix, on ? 1f : 0f, Time.unscaledDeltaTime * 0.7f);
+            battleMix = Mathf.MoveTowards(battleMix, on ? 1f : 0f, Clock.UnscaledDelta * 0.7f);
             music.volume = volume * 0.6f * (1f - battleMix);
             battle.volume = volume * 0.6f * battleMix;
         }

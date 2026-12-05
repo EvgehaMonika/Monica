@@ -310,7 +310,7 @@ namespace Dungeon
         {
             var g = DungeonGame.I;
             if (!g) return;
-            var t = Time.unscaledTime;
+            var t = Clock.Unscaled;
             flash = Mathf.MoveTowards(flash, 0, Time.deltaTime * 1.5f);
             for (var i = 0; i < seals.Length; i++)
             {

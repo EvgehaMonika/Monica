@@ -155,7 +155,7 @@ namespace Dungeon
 
         void Update()
         {
-            var t = Time.unscaledTime + seed;
+            var t = Clock.Unscaled + seed;
             img.sprite = UiArt.Torch[(int)(t * 8f) % 3];
             if (glow) glow.color = new Color(1f, 0.55f, 0.15f, 0.16f + 0.07f * Mathf.Sin(t * 9f) + 0.04f * Mathf.Sin(t * 23f));
         }

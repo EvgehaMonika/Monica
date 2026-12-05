@@ -103,13 +103,13 @@ namespace Dungeon
         {
             speechFrames = SpriteLib.Face(folder);
             speechText.text = $"<color=#ffd84a><b>{who}</b></color>\n«{text}»";
-            speakUntil = Time.unscaledTime + 7f;
+            speakUntil = Clock.Unscaled + 7f;
         }
 
         public void Toast(string msg)
         {
             toastText.text = msg;
-            toastUntil = Time.unscaledTime + 6f;
+            toastUntil = Clock.Unscaled + 6f;
         }
 
         public void Shake(float amount) => shake = Mathf.Max(shake, amount);
@@ -119,7 +119,7 @@ namespace Dungeon
         readonly Dictionary<Room, float> roomFlash = new();
         Lines[] tunnels;
 
-        public void FlashRoom(Room r) => roomFlash[r] = Time.unscaledTime + 0.6f;
+        public void FlashRoom(Room r) => roomFlash[r] = Clock.Unscaled + 0.6f;
         readonly List<Image> markers = new();
         readonly List<(IncubatorSlot slot, Text text, RectTransform fill, Image portrait)> incubRows = new();
         readonly List<(Image img, Sprite[] frames)> portraits = new();
@@ -1065,9 +1065,9 @@ namespace Dungeon
             guide.SetActive(on);
             if (!on) { arrow.gameObject.SetActive(false); return; }
             guide.transform.SetAsLastSibling();
-            if (guideStep != tutorial) { guideStep = tutorial; guideAt = Time.unscaledTime; Sfx.Coin(); }
+            if (guideStep != tutorial) { guideStep = tutorial; guideAt = Clock.Unscaled; Sfx.Coin(); }
             var line = TutorialLine;
-            var shown = Mathf.Min(line.Length, (int)((Time.unscaledTime - guideAt) * 50f));
+            var shown = Mathf.Min(line.Length, (int)((Clock.Unscaled - guideAt) * 50f));
             guideText.text = $"<color=#ffd84a><b>Лаплас</b></color>  <color=#a090a0>{tutorial + 1}/{TutorialSteps}</color>\n{line.Substring(0, shown)}";
             guideNextLabel.text = tutorial < 5 ? "Пропустить шаг" : tutorial == TutorialSteps - 1 ? "Начать!" : "Дальше →";
             Animate(guidePortrait, laplaceFace);
@@ -1092,7 +1092,7 @@ namespace Dungeon
             }
             var below = topY > Screen.height * 0.8f;       // things in the top bar get the arrow from below
             var side = target == backButton;                // the back button: from the right, pointing left
-            var bob = Mathf.Sin(Time.unscaledTime * 6f) * 8f;
+            var bob = Mathf.Sin(Clock.Unscaled * 6f) * 8f;
             Vector2 pos;
             if (side)
             {
@@ -1273,7 +1273,7 @@ namespace Dungeon
             Label(intro.transform, "щёлкните или нажмите пробел", 18, new Color(0.6f, 0.55f, 0.5f), TextAnchor.MiddleCenter, new Vector2(0.3f, 0.06f), new Vector2(0.7f, 0.11f));
             Btn(intro.transform, "Пропустить", StoneTint, EndIntro, new Vector2(0.84f, 0.04f), new Vector2(0.97f, 0.11f), 20);
             introStep = 0;
-            introStart = Time.unscaledTime;
+            introStart = Clock.Unscaled;
             intro.transform.SetAsLastSibling();
             g.SetMenu(true);
         }
@@ -1281,11 +1281,11 @@ namespace Dungeon
         void UpdateIntro()
         {
             var (line, laplace) = introLines[introStep];
-            var shown = Mathf.Min(line.Length, (int)((Time.unscaledTime - introStart) * 45f));
+            var shown = Mathf.Min(line.Length, (int)((Clock.Unscaled - introStart) * 45f));
             introText.text = line.Substring(0, shown);
             introText.color = laplace ? new Color(0.78f, 0.62f, 1f) : Parchment;
             var c = introLaplace.color;
-            c.a = Mathf.MoveTowards(c.a, introStep >= 1 ? (introStep == 1 ? 0.35f : 1f) : 0f, Time.unscaledDeltaTime);
+            c.a = Mathf.MoveTowards(c.a, introStep >= 1 ? (introStep == 1 ? 0.35f : 1f) : 0f, Clock.UnscaledDelta);
             introLaplace.color = c;
             introAura.color = new Color(0.5f, 0.2f, 0.9f, 0.35f * c.a);
             Animate(introLaplace, laplaceFrames);
@@ -1297,7 +1297,7 @@ namespace Dungeon
             if (!next) return;
             if (shown < line.Length) { introStart = -999f; return; } // finish typing the line first
             if (++introStep >= introLines.Length) { EndIntro(); return; }
-            introStart = Time.unscaledTime;
+            introStart = Clock.Unscaled;
         }
 
         void EndIntro()
@@ -1323,7 +1323,7 @@ namespace Dungeon
             traderBtn.interactable = speedBtn.interactable = !g.paused;
             logText.text = string.Join("\n", g.log);
             UpdateTutorial();
-            toastPanel.SetActive(Time.unscaledTime < toastUntil && open == Modal.None);
+            toastPanel.SetActive(Clock.Unscaled < toastUntil && open == Modal.None);
             UpdateGuide();
 
             if (viewing == null) UpdateBlueprint();
@@ -1335,7 +1335,7 @@ namespace Dungeon
             foreach (var (img, frames) in handIcons) if (img) Animate(img, frames);
             UpdateDrag(Mouse.current);
             UpdateTooltip(Mouse.current);
-            speech.SetActive(Time.unscaledTime < speakUntil && !menu.activeSelf && open == Modal.None && tutorial < 0); // the guide takes its place
+            speech.SetActive(Clock.Unscaled < speakUntil && !menu.activeSelf && open == Modal.None && tutorial < 0); // the guide takes its place
             if (speech.activeSelf) Animate(speechPortrait, speechFrames);
             Sfx.Battle(g.rooms.Exists(x => x.InBattle) && !g.inAuction, GameSettings.MusicVolume);
             if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
@@ -1376,10 +1376,10 @@ namespace Dungeon
             {
                 group.gameObject.SetActive(!r.hidden);
                 group.alpha = r.locked ? 0.45f : 1f;
-                var flash = roomFlash.TryGetValue(r, out var until) && Time.unscaledTime < until;
+                var flash = roomFlash.TryGetValue(r, out var until) && Clock.Unscaled < until;
                 outline.effectColor = flash ? Color.red
-                    : r.InBattle ? Color.Lerp(Color.red, Color.yellow, Mathf.PingPong(Time.unscaledTime * 3f, 1f))
-                    : tutorialRoom == r ? Color.Lerp(Color.green, Color.white, Mathf.PingPong(Time.unscaledTime * 2f, 1f))
+                    : r.InBattle ? Color.Lerp(Color.red, Color.yellow, Mathf.PingPong(Clock.Unscaled * 3f, 1f))
+                    : tutorialRoom == r ? Color.Lerp(Color.green, Color.white, Mathf.PingPong(Clock.Unscaled * 2f, 1f))
                     : Ink;
                 outline.effectDistance = flash ? new Vector2(5, -5) : new Vector2(2, -2);
                 label.text = RoomSummary(r);
@@ -1461,8 +1461,8 @@ namespace Dungeon
         }
 
         // Red: adventurer, yellow: fleeing, big pulsing gold: the rich man.
-        static Color DotColor(Adventurer a) => a.cls.hero ? Color.Lerp(new Color(0.8f, 0.3f, 1f), Color.white, Mathf.PingPong(Time.unscaledTime * 2f, 1f))
-            : a.cls.rich ? Color.Lerp(new Color(1f, 0.85f, 0.2f), Color.white, Mathf.PingPong(Time.unscaledTime * 2f, 1f))
+        static Color DotColor(Adventurer a) => a.cls.hero ? Color.Lerp(new Color(0.8f, 0.3f, 1f), Color.white, Mathf.PingPong(Clock.Unscaled * 2f, 1f))
+            : a.cls.rich ? Color.Lerp(new Color(1f, 0.85f, 0.2f), Color.white, Mathf.PingPong(Clock.Unscaled * 2f, 1f))
             : a.fleeing ? new Color(1f, 0.88f, 0.25f) : new Color(1f, 0.3f, 0.25f);
 
         // The i-th of n dots in a row centred in the room box, dy below its centre.
@@ -1561,7 +1561,7 @@ namespace Dungeon
             foreach (var (mr, img) in miniRooms)
                 img.color = mr.locked ? new Color(Paper.r, Paper.g, Paper.b, 0.3f)
                     : mr == r ? Gold
-                    : mr.InBattle ? Color.Lerp(new Color(0.9f, 0.15f, 0.1f), Paper, Mathf.PingPong(Time.unscaledTime * 3f, 1f))
+                    : mr.InBattle ? Color.Lerp(new Color(0.9f, 0.15f, 0.1f), Paper, Mathf.PingPong(Clock.Unscaled * 3f, 1f))
                     : Paper;
             UpdateMiniDots();
 
@@ -1594,7 +1594,7 @@ namespace Dungeon
 
         static void Animate(Image img, Sprite[] frames)
         {
-            if (frames != null && frames.Length > 0) img.sprite = frames[(int)(Time.unscaledTime * 8f) % frames.Length];
+            if (frames != null && frames.Length > 0) img.sprite = frames[(int)(Clock.Unscaled * 8f) % frames.Length];
         }
 
         // ---------- hand ----------
@@ -2052,13 +2052,13 @@ namespace Dungeon
                           : $"Подземелье закрыто на ночь. {g.managerName} выбирается в город Сумрак: до утра открыты аукцион и казино.",
                 30, new Color(0.85f, 0.8f, 0.95f), TextAnchor.MiddleCenter, new Vector2(0.08f, 0.6f), new Vector2(0.92f, 0.76f));
             Label(t, "щёлкните, чтобы продолжить", 16, new Color(0.55f, 0.5f, 0.6f), TextAnchor.MiddleCenter, new Vector2(0.35f, 0.02f), new Vector2(0.65f, 0.07f));
-            nightStart = Time.unscaledTime;
+            nightStart = Clock.Unscaled;
             night.transform.SetAsLastSibling();
         }
 
         void UpdateNight()
         {
-            var t = Time.unscaledTime - nightStart;
+            var t = Clock.Unscaled - nightStart;
             var len = morning ? MorningLength : NightLength;
             nightGroup.alpha = Mathf.Clamp01(t / 0.8f) * (morning ? Mathf.Clamp01((len - t) / 0.7f) : 1f);
             for (var i = 0; i < nightStars.Length; i++)
@@ -2198,7 +2198,7 @@ namespace Dungeon
             g.money -= casinoBet;
             casinoStake = casinoBet;
             casinoPick = pick;
-            spinEnd = Time.unscaledTime + 1.5f;
+            spinEnd = Clock.Unscaled + 1.5f;
             casinoMsg = "";
             Sfx.Coin();
             RebuildModal();
@@ -2210,7 +2210,7 @@ namespace Dungeon
         void UpdateCasino()
         {
             if (!Spinning || !casinoWheel) return;
-            if (Time.unscaledTime < spinEnd)
+            if (Clock.Unscaled < spinEnd)
             {
                 casinoWheel.text = casinoPick == 3
                     ? $"{Random.Range(1, 7)} + {Random.Range(1, 7)}   против   {Random.Range(1, 7)} + {Random.Range(1, 7)}"
