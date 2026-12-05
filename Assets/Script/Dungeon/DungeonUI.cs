@@ -60,7 +60,7 @@ namespace Dungeon
         Camera cam;
         RectTransform canvas, blueprint, roomView, handRow, modal, modalContent, markerLayer;
         RawImage grid;
-        Text stats, logText, roomInfo, pauseLabel, pausedBanner, modalTitle, nextPartyText, orderText, toastText, expandLabel;
+        Text logText, roomInfo, pauseLabel, pausedBanner, modalTitle, nextPartyText, orderText, toastText, expandLabel;
         Button modalClose, expandBtn, wrathBtn, traderBtn, speedBtn;
         GameObject pauseOverlay;
         Text wrathLabel, darkLabel, summonLabel, caveLabel;
@@ -93,6 +93,10 @@ namespace Dungeon
         readonly List<Image> miniDots = new();
         readonly Dictionary<GameObject, Card> cardTips = new();
         readonly List<(Image img, Sprite[] frames)> handIcons = new();
+        readonly Dictionary<string, (RectTransform rt, Text value)> statCells = new();
+        readonly Dictionary<GameObject, string> statTips = new();
+        readonly List<RectTransform> handCards = new();
+        RectTransform backButton;
 
         // A newcomer's line with its animated portrait, over the room view and the map.
         public void Speak(string folder, string who, string text)
@@ -387,8 +391,22 @@ namespace Dungeon
         void BuildTopBar()
         {
             var bar = Framed(canvas, "TopBar", StoneTint, new Vector2(0, 0.94f), Vector2.one).transform;
-            stats = Label(bar, "", 17, Parchment, TextAnchor.MiddleLeft, new Vector2(0.012f, 0), new Vector2(0.555f, 1));
-            stats.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.9f);
+            // One cell per number: an icon and its value; hover a cell for what it means.
+            var ids = new[] { "coin", "skull", "hourglass", "sun", "star", "chest", "scroll", "seal", "cage", "bag", "sword" };
+            for (var i = 0; i < ids.Length; i++)
+            {
+                var x0 = 0.006f + i * 0.0499f;
+                var cell = Panel(bar, "Stat_" + ids[i], new Color(0, 0, 0, 0.18f), new Vector2(x0, 0.14f), new Vector2(x0 + 0.0475f, 0.86f));
+                var icon = Panel(cell.transform, "Icon", Color.white, new Vector2(0.04f, 0.1f), new Vector2(0.4f, 0.9f));
+                icon.sprite = Icons.Get(ids[i]);
+                icon.preserveAspect = true;
+                icon.raycastTarget = false;
+                var value = Label(cell.transform, "", 19, Parchment, TextAnchor.MiddleLeft, new Vector2(0.42f, 0f), new Vector2(1.05f, 1f));
+                value.fontStyle = FontStyle.Bold;
+                value.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.9f);
+                statCells[ids[i]] = (cell.rectTransform, value);
+                statTips[cell.gameObject] = ids[i];
+            }
             speedBtn = Btn(bar, $"×{GameSettings.Speed}", new Color(0.3f, 0.32f, 0.36f), CycleSpeed, new Vector2(0.56f, 0.1f), new Vector2(0.6f, 0.9f), 20);
             topSpeedLabel = speedBtn.GetComponentInChildren<Text>();
             Btn(bar, "Меню", new Color(0.25f, 0.25f, 0.3f), () => ShowMenu(true), new Vector2(0.605f, 0.1f), new Vector2(0.665f, 0.9f), 20);
@@ -506,7 +524,7 @@ namespace Dungeon
         {
             roomView = Box(canvas, "RoomView", new Vector2(0, 0.14f), new Vector2(1, 0.94f));
             var info = Framed(roomView, "Info", new Color(0.22f, 0.2f, 0.19f, 0.9f), new Vector2(0.005f, 0.5f), new Vector2(0.3f, 0.99f));
-            Btn(info.transform, "← К чертежу", new Color(0.22f, 0.3f, 0.42f), ShowBlueprint, new Vector2(0.05f, 0.85f), new Vector2(0.62f, 0.96f), 22);
+            backButton = (RectTransform)Btn(info.transform, "← К чертежу", new Color(0.22f, 0.3f, 0.42f), ShowBlueprint, new Vector2(0.05f, 0.85f), new Vector2(0.62f, 0.96f), 22).transform;
             roomInfo = Label(info.transform, "", 18, Parchment, TextAnchor.UpperLeft, new Vector2(0.06f, 0.04f), new Vector2(0.95f, 0.83f));
             expandBtn = Btn(roomView, "", new Color(0.2f, 0.35f, 0.25f), () => g.Expand(viewing), new Vector2(0.005f, 0.43f), new Vector2(0.3f, 0.49f), 18);
             expandLabel = expandBtn.GetComponentInChildren<Text>();
@@ -598,6 +616,7 @@ namespace Dungeon
             toastText = Label(toast.transform, "", 19, new Color(1f, 0.92f, 0.6f), TextAnchor.MiddleCenter, new Vector2(0.04f, 0.08f), new Vector2(0.96f, 0.92f));
             toastText.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.9f);
             toastPanel = toast.gameObject;
+            BuildGuide();
         }
 
         void BuildModal()
@@ -681,6 +700,7 @@ namespace Dungeon
             MenuButton("", new Color(0.36f, 0.28f, 0.4f), () => { Meta.Difficulty = (Meta.Difficulty + 1) % 3; RefreshMenuLabels(); }, () => !started && Meta.Played);
             diffLabel = menuButtons[menuButtons.Count - 1].rt.GetComponentInChildren<Text>();
             MenuButton("Как играть", new Color(0.22f, 0.3f, 0.42f), () => help.SetActive(true), () => true);
+            MenuButton("Обучение", new Color(0.4f, 0.22f, 0.45f), ReplayTutorial, () => true);
             MenuButton("Исследования", new Color(0.3f, 0.2f, 0.42f), () => { RebuildResearch(); researchPanel.SetActive(true); }, () => true);
             MenuButton("Достижения и рекорды", new Color(0.45f, 0.36f, 0.12f), () => { RebuildAchievements(); achievePanel.SetActive(true); }, () => Meta.Played);
             MenuButton("Настройки", new Color(0.3f, 0.32f, 0.36f), () => settingsPanel.SetActive(true), () => true);
@@ -798,32 +818,55 @@ namespace Dungeon
             achieveText.text = s;
         }
 
+        // A new game starts with the tutorial; in a running game Laplace walks you through it right here.
+        void ReplayTutorial()
+        {
+            if (started) { ShowMenu(false); ShowBlueprint(); StartTutorial(true); return; }
+            GameSettings.TutorialDone = false;
+            nameInput.text = Meta.LastName;
+            namePanel.SetActive(true);
+            nameInput.ActivateInputField();
+        }
+
+        // Twelve short cards with an icon each: one idea per card, read at a glance.
         void BuildHelp(Transform parent)
         {
-            var h = Framed(parent, "Help", StoneDeep, new Vector2(0.15f, 0.08f), new Vector2(0.85f, 0.92f));
+            var h = Framed(parent, "Help", StoneDeep, new Vector2(0.1f, 0.06f), new Vector2(0.9f, 0.94f));
             help = h.gameObject;
-            Label(h.transform, "Как играть", 40, Gold, TextAnchor.MiddleCenter, new Vector2(0.05f, 0.88f), new Vector2(0.95f, 0.98f)).fontStyle = FontStyle.Bold;
-            Label(h.transform,
-                "• <b>Чертёж</b> показывает подземелье: красные точки — авантюристы, зелёные — ваши монстры. Нажмите на комнату, чтобы войти. Тусклые комнаты можно пристроить за деньги.\n" +
-                "• <b>Карты</b> внизу: выберите карту и нажмите на светящуюся ячейку. Монстров — в комнаты монстров, сокровища — в сокровищницы, ловушки — в любое место пола.\n" +
-                "• <b>Инкубатор</b> выращивает монстров. Ресурс с аукциона даёт атрибут: огонь, камень и кровь тролля бьют вдвое по классам, слабым к ним. У слизи, горгоны и кицунэ есть особые умения.\n" +
-                "• <b>Торговец</b> скупает вещи погибших и продаёт ловушки и сокровища. Сокровища приманивают авантюристов — ставьте ловушки на пути к сундукам. Пойманных сетью держит <b>темница</b>: выкуп или жертва.\n" +
-                "• <b>Следующий отряд</b> виден на чертеже заранее. Каждый третий уровень приходит герой. Раз за уровень можно обрушить <b>гнев Лапласа</b> на комнату.\n" +
-                "• Напуганные авантюристы бегут и разносят <b>слухи</b>: популярность растёт, приходят сильнее и чаще. Знакомые ловушки и монстров они обходят — переставляйте.\n" +
-                "• Лаплас считает <b>силу жертв</b>: нищий стоит 1, авантюрист — 1 + уровень, герой — 10. Без славы придут одни нищие, и уровень не пройти.\n" +
-                "• <b>Ловушки</b>: не больше двух на комнату (на входе — трёх), у каждой свои заряды, после срабатывания нужна перезарядка. Отряд запоминает ловушку, на которую наступил, а ниндзя их обезвреживает.\n" +
-                "• У каждого отряда своя <b>цель</b>: жадные идут к сундукам, искатели славы — в бой, осторожные обходят опасное, разведчики — в неизведанное, налётчики — прямо к менеджеру. Со временем открываются <b>новые входы и ходы</b>.\n" +
-                "• Наберите нужную <b>силу жертв</b> до конца <b>срока</b> — день кончится. Не успели — Лаплас ломает печать врат.\n" +
-                "• <b>Врата Лапласа</b> в приёмной закрывают путь в кабинет. Отряд у врат бьёт по ним: каждый удар ломает печать (жизнь), потом магия держит врата 30 с. Убейте их до следующего удара. Нет печатей — конец.\n" +
-                "• <b>Сундуки</b> — основа всего: без них приходят одни нищие и редко. Каждый сундук в подземелье (до 6) ускоряет ловушки, усиливает монстров и пульт. Убитый с сундуком или среди сокровищ — <b>жадная душа</b>, вдвое больше силы. Слава без сундуков тает.\n" +
-                "• <b>Пульт</b> в каждой комнате: <b>Тьма</b> пугает, <b>Призыв</b> (1+ сундук) поднимает стражей, <b>Обвал</b> (2+) заваливает вход.\n" +
-                "• <b>Ночью</b> подземелье закрыто: в городе ждут зарплата, дар Лапласа, ночной аукцион и казино.\n" +
-                "• У некоторых комнат есть <b>свойства</b>: сырость, проклятый склеп, стоны пыточной, золотая жила. Монстры одного вида сильнее вместе, а босс-зверь ведёт остальных.\n" +
-                "• Каждый пятый уровень приходит <b>особый отряд</b>: паладин рушит ловушки, король воров их обходит.\n" +
-                "• За жертвы копятся <b>души</b> — тратьте их в «Исследованиях». Режим <b>Забег</b>: свойства комнат случайны, две жизни.\n" +
-                "• Клавиши: <b>1–9</b> — карта, <b>Tab</b> — следующая комната, <b>пробел</b> — пауза. Карту можно перетащить прямо на пол комнаты.",
-                19, Parchment, TextAnchor.UpperLeft, new Vector2(0.06f, 0.13f), new Vector2(0.94f, 0.87f)).lineSpacing = 1.1f;
-            Btn(h.transform, "Понятно", new Color(0.12f, 0.45f, 0.2f), () => help.SetActive(false), new Vector2(0.4f, 0.03f), new Vector2(0.6f, 0.11f), 26);
+            Label(h.transform, "Как играть", 44, Gold, TextAnchor.MiddleCenter, new Vector2(0.05f, 0.89f), new Vector2(0.95f, 0.98f)).fontStyle = FontStyle.Bold;
+            var cards = new (string icon, string title, string text)[]
+            {
+                ("map", "Чертёж", "Нажмите на комнату, чтобы войти. Красные точки — враги, зелёные — ваши монстры."),
+                ("cards", "Карты", "Монстров — в ячейки, ловушки — на пол, сундуки — в сокровищницы."),
+                ("skull", "Сила жертв", "Нищий — 1, авантюрист — 1 + уровень, герой — 10. Наберите за день."),
+                ("hourglass", "Срок", "Не успели набрать силу жертв — Лаплас ломает печать."),
+                ("seal", "Врата и печати", "Удар по вратам — минус печать, потом 30 с защиты. Нет печатей — конец."),
+                ("chest", "Сундуки", "Без них приходят только нищие. Убитый с сундуком — жадная душа ×2."),
+                ("trap", "Ловушки", "До двух на комнату. Заряды кончаются, после удара — перезарядка."),
+                ("orb", "Пульт", "Тьма пугает, Призыв поднимает стражей, Обвал заваливает вход."),
+                ("star", "Слава", "Сбежавшие разносят слухи: приходят сильнее и чаще."),
+                ("moon", "Ночь", "Зарплата, дар Лапласа, ночной аукцион и казино."),
+                ("bag", "Торговец и инкубатор", "Торговец скупает добычу и продаёт карты. Инкубатор растит монстров."),
+                ("scroll", "Клавиши", "1–9 — карта, Tab — комната, пробел — пауза, Esc — меню."),
+            };
+            const int cols = 3;
+            for (var i = 0; i < cards.Length; i++)
+            {
+                var (icon, title, text) = cards[i];
+                int c = i % cols, r = i / cols;
+                var x0 = 0.035f + c * 0.315f;
+                var y1 = 0.87f - r * 0.18f;
+                var card = Panel(h.transform, "Card", new Color(0.1f, 0.08f, 0.08f, 0.75f), new Vector2(x0, y1 - 0.165f), new Vector2(x0 + 0.3f, y1));
+                card.raycastTarget = false;
+                var img = Panel(card.transform, "Icon", Color.white, new Vector2(0.03f, 0.18f), new Vector2(0.24f, 0.82f));
+                img.sprite = icon == "trap" && SpriteLib.Clip("Trap", "spikes") is { } spikes ? spikes[0] : Icons.Get(icon);
+                img.preserveAspect = true;
+                img.raycastTarget = false;
+                Label(card.transform, title, 24, Gold, TextAnchor.LowerLeft, new Vector2(0.28f, 0.6f), new Vector2(0.97f, 0.94f)).fontStyle = FontStyle.Bold;
+                Label(card.transform, text, 19, Parchment, TextAnchor.UpperLeft, new Vector2(0.28f, 0.06f), new Vector2(0.97f, 0.58f)).lineSpacing = 1.05f;
+            }
+            Btn(h.transform, "Понятно", new Color(0.12f, 0.45f, 0.2f), () => help.SetActive(false), new Vector2(0.27f, 0.025f), new Vector2(0.48f, 0.12f), 26);
+            Btn(h.transform, "Пройти обучение", new Color(0.4f, 0.22f, 0.45f), () => { help.SetActive(false); ReplayTutorial(); }, new Vector2(0.52f, 0.025f), new Vector2(0.73f, 0.12f), 24);
             help.SetActive(false);
         }
 
@@ -903,29 +946,88 @@ namespace Dungeon
 
         int tutorial = -1;
         Room tutorialRoom;
-        float tutorialAt;
 
-        void StartTutorial()
+        void StartTutorial(bool replay = false)
         {
-            if (GameSettings.TutorialDone) return;
+            if (GameSettings.TutorialDone && !replay) return;
             tutorial = 0;
+            guideStep = -1;
+            tutMonsters = tutTraps = 0;
+            foreach (var r in g.rooms) { tutMonsters += r.MonsterCount(); tutTraps += r.traps.Count; }
+            tutChests = g.ChestCount;
             g.tutorialHold = true;
+            if (replay)
+            {
+                // the lesson needs one card of each kind: Laplace lends them
+                if (!g.hand.Exists(c => c.kind == CardKind.Monster)) g.hand.Add(new Card { kind = CardKind.Monster, monster = DB.Monster("skel_w") });
+                if (!g.hand.Exists(c => c.kind == CardKind.Trap)) g.hand.Add(new Card { kind = CardKind.Trap, trap = DB.Traps[0] });
+                if (!g.hand.Exists(c => c.kind == CardKind.Treasure)) g.hand.Add(new Card { kind = CardKind.Treasure, treasure = DB.Treasures[0] });
+                g.Notify();
+                return;
+            }
             g.nextParty.Clear();
             g.nextParty.Add((DB.Rabble[1], 1, null)); // the very first visitor: one lonely beggar
         }
 
-        string TutorialText => tutorial switch
+        const int TutorialSteps = 9;
+        int tutMonsters, tutTraps, tutChests, guideStep;
+        float guideAt;
+        GameObject guide;
+        Image guidePortrait, arrow;
+        Text guideText, guideNextLabel;
+        Sprite[] laplaceFace;
+
+        // What Laplace says at each step: the first five are done with the hands, the rest are read.
+        string TutorialLine => tutorial switch
         {
-            0 => "Обучение 1/9 · Нажмите на комнату «Зал стражи» на чертеже (она мигает зелёным)",
-            1 => "Обучение 2/9 · Выберите внизу карту монстра, например «Скелет-воин»",
-            2 => "Обучение 3/9 · Нажмите на светящуюся ячейку в комнате — монстр встанет на неё",
-            3 => "Обучение 4/9 · Ловушки ставятся в любое место пола: выберите «Шипы» и нажмите на пол",
-            4 => "Обучение 5/9 · Без сундуков придут одни нищие! Esc — к чертежу, откройте «Склеп» и поставьте «Сундук с медью»",
-            5 => "Обучение 6/9 · Вверху — СРОК дня. Не наберёте силу жертв вовремя — Лаплас сломает печать врат",
-            6 => "Обучение 7/9 · В «Приёмной» — ВРАТА ЛАПЛАСА. Удар по ним ломает печать, затем 30 с защиты. Убейте отряд до нового удара",
-            7 => "Обучение 8/9 · Сундуки усиливают ловушки, монстров и пульт (Тьма, Призыв, Обвал в каждой комнате). Убитый с сундуком — жадная душа ×2",
-            _ => "Обучение 9/9 · Наберите силу жертв — день кончится, а ночью в городе ждут аукцион и казино. Подробнее — «Как играть» в меню",
+            0 => "Это чертёж моего подземелья. Начнём с «Зала стражи» — нажми на него.",
+            1 => "Внизу твои карты. Возьми монстра, например «Скелета-воина».",
+            2 => "Теперь нажми на светящуюся ячейку. Там он и встанет на стражу.",
+            3 => "Ловушки ставятся куда угодно на пол. Возьми «Шипы» и выбери место.",
+            4 => viewing == g.rooms[7] ? "Сундук ставь в ячейку. Жадные полезут за ним прямо в ловушки."
+                : "Сокровища — приманка. Без сундуков сюда приползут одни нищие. Отнеси «Сундук с медью» в «Склеп».",
+            5 => "Песочные часы — срок дня. Не наберёшь силу жертв вовремя — я сломаю печать.",
+            6 => "Это твои печати. В «Приёмной» стоят мои врата: удар по ним ломает печать, потом магия держит их 30 секунд. Убей наглецов до следующего удара.",
+            7 => "Каждый сундук усиливает ловушки, монстров и пульт: Тьму, Призыв и Обвал в любой комнате. Убитый с сундуком — жадная душа, вдвое ценнее.",
+            _ => $"Наберёшь силу жертв — день кончится, ночью город твой: аукцион, казино. Ступай, {g.managerName}. Я жду.",
         };
+
+        void BuildGuide()
+        {
+            var p = Framed(canvas, "Guide", new Color(0.22f, 0.14f, 0.26f, 0.97f), new Vector2(0.3f, 0.7f), new Vector2(0.72f, 0.875f));
+            guide = p.gameObject;
+            guidePortrait = Panel(p.transform, "Laplace", Color.white, new Vector2(0.015f, 0.05f), new Vector2(0.19f, 0.95f));
+            guidePortrait.preserveAspect = true;
+            guidePortrait.raycastTarget = false;
+            guideText = Label(p.transform, "", 19, Parchment, TextAnchor.UpperLeft, new Vector2(0.21f, 0.3f), new Vector2(0.97f, 0.92f));
+            guideNextLabel = Btn(p.transform, "Дальше →", new Color(0.12f, 0.45f, 0.2f), AdvanceTutorial, new Vector2(0.74f, 0.05f), new Vector2(0.97f, 0.3f), 18).GetComponentInChildren<Text>();
+            Btn(p.transform, "Закончить обучение", new Color(0.3f, 0.25f, 0.28f), EndTutorial, new Vector2(0.45f, 0.05f), new Vector2(0.72f, 0.3f), 15);
+            guide.SetActive(false);
+            arrow = Panel(canvas, "GuideArrow", Color.white, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
+            arrow.sprite = Icons.Get("arrow");
+            arrow.raycastTarget = false;
+            arrow.rectTransform.sizeDelta = new Vector2(54, 54);
+            arrow.gameObject.SetActive(false);
+            laplaceFace = SpriteLib.Clip("Laplace", "Idle");
+        }
+
+        void AdvanceTutorial()
+        {
+            if (tutorial < 0) return;
+            if (++tutorial == 5)
+            {
+                g.tutorialHold = false;
+                g.spawnTimer = Mathf.Min(g.spawnTimer, 8f);
+            }
+            if (tutorial >= TutorialSteps) EndTutorial();
+        }
+
+        void EndTutorial()
+        {
+            tutorial = -1;
+            g.tutorialHold = false;
+            GameSettings.TutorialDone = true;
+        }
 
         void UpdateTutorial()
         {
@@ -934,21 +1036,113 @@ namespace Dungeon
             var traps = 0;
             foreach (var r in g.rooms) { monsters += r.MonsterCount(); traps += r.traps.Count; }
             tutorialRoom = tutorial == 0 ? g.rooms[1] : tutorial == 4 ? g.rooms[7] : null;
-            if (tutorial == 0 && viewing != null && viewing.type == RoomType.Monster) tutorial = 1;
-            else if (tutorial == 1 && g.Selected?.kind == CardKind.Monster) tutorial = 2;
-            else if (tutorial == 2 && monsters > 0) tutorial = 3;
-            else if (tutorial == 3 && traps > 0) tutorial = 4;
-            else if (tutorial == 4 && g.ChestCount > 0)
+            if (tutorial == 0 && viewing != null && viewing.type == RoomType.Monster) AdvanceTutorial();
+            else if (tutorial == 1 && g.Selected?.kind == CardKind.Monster) AdvanceTutorial();
+            else if (tutorial == 2 && monsters > tutMonsters) AdvanceTutorial();
+            else if (tutorial == 3 && traps > tutTraps) AdvanceTutorial();
+            else if (tutorial == 4 && g.ChestCount > tutChests) AdvanceTutorial();
+        }
+
+        // Laplace's panel types out his line; a bobbing arrow shows where to click.
+        void UpdateGuide()
+        {
+            var on = tutorial >= 0 && !menu.activeSelf && open == Modal.None;
+            guide.SetActive(on);
+            if (!on) { arrow.gameObject.SetActive(false); return; }
+            guide.transform.SetAsLastSibling();
+            if (guideStep != tutorial) { guideStep = tutorial; guideAt = Time.unscaledTime; Sfx.Coin(); }
+            var line = TutorialLine;
+            var shown = Mathf.Min(line.Length, (int)((Time.unscaledTime - guideAt) * 50f));
+            guideText.text = $"<color=#ffd84a><b>Лаплас</b></color>  <color=#a090a0>{tutorial + 1}/{TutorialSteps}</color>\n{line.Substring(0, shown)}";
+            guideNextLabel.text = tutorial < 5 ? "Пропустить шаг" : tutorial == TutorialSteps - 1 ? "Начать!" : "Дальше →";
+            Animate(guidePortrait, laplaceFace);
+            var target = GuideTarget(out var world);
+            arrow.gameObject.SetActive(target != null || world.HasValue);
+            if (!arrow.gameObject.activeSelf) return;
+            Vector2 screen;
+            float topY, bottomY;
+            if (target != null)
             {
-                tutorial = 5;
-                tutorialAt = Time.unscaledTime;
-                g.tutorialHold = false;
-                g.spawnTimer = Mathf.Min(g.spawnTimer, 8f);
+                var corners = new Vector3[4];
+                target.GetWorldCorners(corners); // overlay canvas: world corners are screen pixels
+                screen = (corners[1] + corners[2]) / 2f;
+                topY = corners[1].y;
+                bottomY = corners[0].y;
             }
-            else if (tutorial >= 5 && Time.unscaledTime - tutorialAt > 10f)
+            else
             {
-                tutorialAt = Time.unscaledTime;   // the last pages are read, not done: each stays for 10 s
-                if (++tutorial > 8) { tutorial = -1; GameSettings.TutorialDone = true; }
+                screen = cam.WorldToScreenPoint(world.Value);
+                topY = screen.y + 30f;
+                bottomY = screen.y - 10f;
+            }
+            var below = topY > Screen.height * 0.8f;       // things in the top bar get the arrow from below
+            var side = target == backButton;                // the back button: from the right, pointing left
+            var bob = Mathf.Sin(Time.unscaledTime * 6f) * 8f;
+            Vector2 pos;
+            if (side)
+            {
+                var c = new Vector3[4];
+                target.GetWorldCorners(c);
+                pos = new Vector2(c[2].x + 40f + bob, (c[0].y + c[1].y) / 2f);
+            }
+            else pos = new Vector2(screen.x, below ? bottomY - 40f - bob : topY + 40f + bob);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(canvas, pos, null, out var lp);
+            var rt = arrow.rectTransform;
+            rt.anchoredPosition = lp;
+            rt.localRotation = Quaternion.Euler(0, 0, side ? -90f : below ? 180f : 0f);
+            arrow.transform.SetAsLastSibling();
+        }
+
+        RectTransform RoomWidget(Room r)
+        {
+            foreach (var (room, outline, _, _) in roomWidgets)
+                if (room == r) return (RectTransform)outline.transform;
+            return null;
+        }
+
+        RectTransform CardOf(CardKind kind)
+        {
+            for (var i = 0; i < g.hand.Count && i < handCards.Count; i++)
+                if (g.hand[i].kind == kind && handCards[i]) return handCards[i];
+            return null;
+        }
+
+        Vector3? FreeCell(Room r, CardKind kind)
+        {
+            for (var i = 0; i < r.slots.Length; i++)
+                if (!r.Occupied(i, kind)) return r.arena.TransformPoint(r.slots[i] + new Vector3(0, 1.2f));
+            return null;
+        }
+
+        RectTransform GuideTarget(out Vector3? world)
+        {
+            world = null;
+            switch (tutorial)
+            {
+                case 0: return viewing == null ? RoomWidget(g.rooms[1]) : backButton;
+                case 1: return CardOf(CardKind.Monster);
+                case 2:
+                    if (viewing == null) return RoomWidget(g.rooms[1]);
+                    if (!viewing.Accepts(CardKind.Monster)) return backButton;
+                    if (g.Selected?.kind != CardKind.Monster) return CardOf(CardKind.Monster);
+                    world = FreeCell(viewing, CardKind.Monster);
+                    return null;
+                case 3:
+                    if (g.Selected?.kind != CardKind.Trap) return CardOf(CardKind.Trap);
+                    if (viewing == null) return RoomWidget(g.rooms[1]);
+                    world = viewing.arena.TransformPoint(new Vector3(-3f, -2.4f));
+                    return null;
+                case 4:
+                    var crypt = g.rooms[7];
+                    if (viewing == null) return RoomWidget(crypt);
+                    if (viewing != crypt) return backButton;
+                    if (g.Selected?.kind != CardKind.Treasure) return CardOf(CardKind.Treasure);
+                    world = FreeCell(crypt, CardKind.Treasure);
+                    return null;
+                case 5: return statCells["hourglass"].rt;
+                case 6: return statCells["seal"].rt;
+                case 7: return statCells["chest"].rt;
+                default: return statCells["skull"].rt;
             }
         }
 
@@ -1108,16 +1302,14 @@ namespace Dungeon
             if (intro) { UpdateIntro(); return; }
             if (night) { UpdateNight(); return; }
             if (open == Modal.Casino) UpdateCasino();
-            stats.text = $"Монеты: <color=#ffd84a>{g.money}</color>  Сила жертв: {g.kills}/{g.Goal}  <color={(g.deadline < 60 ? "#ff5050" : "#e8d8b0")}>Срок {(int)Mathf.Max(0, g.deadline) / 60}:{(int)Mathf.Max(0, g.deadline) % 60:00}</color>  Ур. {g.level}  Популярность: {g.popularity:0}  " +
-                         $"Интерес: {g.Interest:0.#}  Слухи: {g.rumors.Count}  Печати врат: {g.lives}  <color={(g.ChestCount == 0 ? "#ff5050" : "#ffd84a")}>Сундуки: {g.ChestCount}</color>  Пленники: {g.prisoners.Count}/{DungeonGame.PrisonMax}  Добыча: {g.loot.Count}  Отряд через: {Mathf.Max(0, g.spawnTimer):0} с";
+            UpdateStats();
             pauseLabel.text = g.paused ? "Продолжить" : "Пауза";
             pauseOverlay.SetActive(g.paused);
             traderBtn.interactable = speedBtn.interactable = !g.paused;
             logText.text = string.Join("\n", g.log);
             UpdateTutorial();
-            var toastOn = Time.unscaledTime < toastUntil;
-            if (!toastOn && tutorial >= 0) toastText.text = TutorialText;
-            toastPanel.SetActive((toastOn || tutorial >= 0) && open == Modal.None);
+            toastPanel.SetActive(Time.unscaledTime < toastUntil && open == Modal.None);
+            UpdateGuide();
 
             if (viewing == null) UpdateBlueprint();
             else UpdateRoomView();
@@ -1128,7 +1320,7 @@ namespace Dungeon
             foreach (var (img, frames) in handIcons) if (img) Animate(img, frames);
             UpdateDrag(Mouse.current);
             UpdateTooltip(Mouse.current);
-            speech.SetActive(Time.unscaledTime < speakUntil && !menu.activeSelf && open == Modal.None);
+            speech.SetActive(Time.unscaledTime < speakUntil && !menu.activeSelf && open == Modal.None && tutorial < 0); // the guide takes its place
             if (speech.activeSelf) Animate(speechPortrait, speechFrames);
             Sfx.Battle(g.rooms.Exists(x => x.InBattle) && !g.inAuction, GameSettings.MusicVolume);
             if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
@@ -1430,6 +1622,7 @@ namespace Dungeon
                 foreach (var h in hits)
                     for (var t = h.gameObject.transform; t && tip == null; t = t.parent)
                         if (cardTips.TryGetValue(t.gameObject, out var card) && t.gameObject.activeInHierarchy) tip = $"<b>{card.Title}</b>\n{card.Details}\n<color=#a09080>нажмите или перетащите в комнату</color>";
+                        else if (statTips.TryGetValue(t.gameObject, out var stat)) tip = StatTip(stat);
                 if (tip == null && hits.Count == 0 && viewing != null && open == Modal.None)
                 {
                     var local = (Vector2)viewing.arena.InverseTransformPoint(cam.ScreenToWorldPoint(pos));
@@ -1464,11 +1657,44 @@ namespace Dungeon
             tooltip.transform.SetAsLastSibling();
         }
 
+        void UpdateStats()
+        {
+            var left = (int)Mathf.Max(0, g.deadline);
+            void Set(string id, string text, string color = null) => statCells[id].value.text = color == null ? text : $"<color={color}>{text}</color>";
+            Set("coin", g.money.ToString(), "#ffd84a");
+            Set("skull", $"{g.kills}/{g.Goal}", "#d8b0ff");
+            Set("hourglass", $"{left / 60}:{left % 60:00}", left < 60 ? "#ff5050" : null);
+            Set("sun", g.level.ToString());
+            Set("star", $"{g.popularity:0}");
+            Set("chest", g.ChestCount.ToString(), g.ChestCount == 0 ? "#ff5050" : "#ffd84a");
+            Set("scroll", g.rumors.Count.ToString());
+            Set("seal", g.lives.ToString(), g.lives <= 1 ? "#ff5050" : "#c8a0ff");
+            Set("cage", $"{g.prisoners.Count}/{DungeonGame.PrisonMax}");
+            Set("bag", g.loot.Count.ToString());
+            Set("sword", $"{Mathf.Max(0, g.spawnTimer):0}с");
+        }
+
+        string StatTip(string id) => id switch
+        {
+            "coin" => $"<b>Монеты: {g.money}</b>\nНа них покупают карты у Торговца, монстров в Инкубаторе и лоты ночью.",
+            "skull" => $"<b>Сила жертв: {g.kills} из {g.Goal}</b>\nНищий — 1, авантюрист — 1 + уровень, герой — 10. Жадная душа ×2. Наберёте — день закончится.",
+            "hourglass" => "<b>Срок дня</b>\nНе наберёте силу жертв вовремя — Лаплас сломает печать врат.",
+            "sun" => $"<b>День {g.level}</b>\nС каждым днём Лаплас требует больше жертв.",
+            "star" => $"<b>Популярность: {g.popularity:0}</b>\nЧем выше, тем сильнее и чаще отряды. Без сундуков тает. Интерес сундуков: {g.Interest:0.#}",
+            "chest" => $"<b>Сундуки в подземелье: {g.ChestCount}</b>\nБез них приходят одни нищие. Сила сундуков ({g.ChestPower} из 6) ускоряет ловушки, усиливает монстров и пульт.",
+            "scroll" => $"<b>Слухи: {g.rumors.Count} комн.</b>\nАвантюристы знают эти комнаты и обходят знакомые ловушки. Переставляйте!",
+            "seal" => $"<b>Печати врат: {g.lives}</b>\nВаши жизни. Удар по вратам Лапласа или пропущенный срок ломают печать.",
+            "cage" => "<b>Темница</b>\nПойманные сетью: выкуп или жертва Лапласу.",
+            "bag" => $"<b>Добыча: {g.loot.Count}</b>\nВещи погибших. Продайте их Торговцу.",
+            _ => "<b>Следующий отряд</b>\nСекунд до прихода. Кто придёт — смотрите на чертеже.",
+        };
+
         void RebuildHand()
         {
             Clear(handRow);
             cardTips.Clear();
             handIcons.Clear();
+            handCards.Clear();
             if (g.hand.Count == 0)
             {
                 var t = Label(handRow, "Карт нет — вырастите монстров в Инкубаторе или купите ловушки и сокровища у Торговца.", 20, Color.gray, TextAnchor.MiddleLeft, Vector2.zero, Vector2.one);
@@ -1504,6 +1730,7 @@ namespace Dungeon
                 }
                 b.gameObject.AddComponent<LayoutElement>().preferredWidth = 106;
                 cardTips[b.gameObject] = card;
+                handCards.Add((RectTransform)b.transform);
                 var drag = b.gameObject.AddComponent<UnityEngine.EventSystems.EventTrigger>();
                 var begin = new UnityEngine.EventSystems.EventTrigger.Entry { eventID = EventTriggerType.BeginDrag };
                 begin.callback.AddListener(_ => BeginCardDrag(idx));
