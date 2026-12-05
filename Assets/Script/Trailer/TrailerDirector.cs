@@ -1,7 +1,6 @@
 #if UNITY_EDITOR
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using Unity.Collections;
@@ -12,27 +11,28 @@ using Random = UnityEngine.Random;
 
 namespace Dungeon
 {
-    // Shoots the 1:50 trailer in Play mode: scripted shots of the real game, captions on top, a score synthesized here,
-    // all written frame by frame into an MP4 with the editor's own encoder. Start it on the intro of a new game.
+    // Shoots the 1:50 trailer in Play mode: scripted shots of the real game cut with black intertitles, a letterbox,
+    // a dark grade, and a score synthesized to the same timeline (Score.Cards), all written frame by frame into an MP4
+    // with the editor's own encoder. Start it on the intro of a new game.
     public class TrailerDirector : MonoBehaviour
     {
-        public const int Fps = 30, Rate = 48000;
+        public const int Fps = 30, Rate = 48000, W = 1920, H = 1080;
         public const float Length = 110f;
         public static string OutDir;
 
         DungeonGame g;
         DungeonUI ui;
         MediaEncoder enc;
-        int w, h, frame;
+        int frame;
         float[] music;
         RenderTexture rt;
         Texture2D frameTex;
         bool recording, clampKills = true;
 
-        Canvas overlay;
-        Image black, band;
-        Text caption, title, subtitle, small;
-        float captionUntil = -1, captionFrom;
+        Image black, grade, flash, barTop, barBottom;
+        RawImage vignette;
+        Text card, caption, title, subtitle, small;
+        float captionFrom = -1, captionUntil = -1, titleFrom = -1;
 
         const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
 
@@ -52,17 +52,16 @@ namespace Dungeon
         {
             g = DungeonGame.I;
             ui = g.GetComponent<DungeonUI>();
-            w = Screen.width & ~1;
-            h = Screen.height & ~1;
-            if (Mathf.Abs(w / (float)h - 16f / 9f) > 0.02f) { w = 1920; h = 1080; } // odd window: scale to full HD
             Directory.CreateDirectory(OutDir);
             music = Score.Render(Length, Rate);
             Score.WriteWav(Path.Combine(OutDir, "trailer_music.wav"), music, Rate);
-            var video = new VideoTrackAttributes { frameRate = new MediaRational(Fps), width = (uint)w, height = (uint)h, includeAlpha = false, bitRateMode = UnityEditor.VideoBitrateMode.High };
+            var video = new VideoTrackAttributes { frameRate = new MediaRational(Fps), width = W, height = H, includeAlpha = false, bitRateMode = UnityEditor.VideoBitrateMode.High };
             var audio = new AudioTrackAttributes { sampleRate = new MediaRational(Rate), channelCount = 2, language = "ru" };
-            enc = new MediaEncoder(Path.Combine(OutDir, "КАМЕНЬ ЛАПЛАСА — трейлер.mp4"), video, audio);
-            rt = new RenderTexture(w, h, 0, RenderTextureFormat.ARGB32);
-            frameTex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            enc = new MediaEncoder(Path.Combine(OutDir, "КАМЕНЬ ЛАПЛАСА — трейлер v2.mp4"), video, audio);
+            // The screenshot already holds gamma-encoded colours; a linear target keeps the blit from encoding them twice
+            // (that was the washed-out look of the first cut).
+            rt = new RenderTexture(W, H, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+            frameTex = new Texture2D(W, H, TextureFormat.RGBA32, false, true);
             BuildOverlay();
             GameSettings.Speed = 1;
             GameSettings.TutorialDone = true;
@@ -101,7 +100,7 @@ namespace Dungeon
                 Destroy(shot);
                 var prev = RenderTexture.active;
                 RenderTexture.active = rt;
-                frameTex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+                frameTex.ReadPixels(new Rect(0, 0, W, H), 0, 0);
                 frameTex.Apply();
                 RenderTexture.active = prev;
                 enc.AddFrame(frameTex);
@@ -115,7 +114,7 @@ namespace Dungeon
                     }
                     enc.AddSamples(b);
                 }
-                if (frame % 90 == 0) File.WriteAllBytes(Path.Combine(OutDir, $"frame_{frame / Fps:000}s.png"), frameTex.EncodeToPNG()); // stills to check
+                if (frame % 90 == 45) File.WriteAllBytes(Path.Combine(OutDir, $"frame_{frame / (float)Fps:000.0}s.png"), frameTex.EncodeToPNG()); // stills to check
                 if (++frame >= Length * Fps) Finish();
             }
         }
@@ -125,11 +124,10 @@ namespace Dungeon
             recording = false;
             enc.Dispose();
             Clock.Unlock();
-            File.WriteAllText(Path.Combine(OutDir, "done.txt"), $"{frame} frames, {w}x{h}");
-            Debug.Log($"Trailer written: {frame} frames {w}x{h}");
+            File.WriteAllText(Path.Combine(OutDir, "done.txt"), $"{frame} frames, {W}x{H}");
+            Debug.Log($"Trailer written: {frame} frames {W}x{H}");
         }
 
-        // Waits whole frames: one frame of the game is one frame of the video.
         IEnumerator Wait(float seconds)
         {
             for (var i = Mathf.RoundToInt(seconds * Fps); i > 0; i--) yield return null;
@@ -142,106 +140,102 @@ namespace Dungeon
             while (T < t) yield return null;
         }
 
-        // ---------- the shots ----------
+        // ---------- the shots (intertitles come from Score.Cards and cover the cuts) ----------
 
         IEnumerator Shots()
         {
-            // 0:00 Laplace's visit, told by the game's own intro
-            yield return IntroLine(0, 0f);
-            yield return IntroLine(2, 4.6f);
-            yield return IntroLine(4, 9.6f);
+            // 0:07 Laplace introduces himself, in the game's own intro
+            yield return IntroLine(2, 6.8f);
+            yield return IntroLine(4, 10.4f);
 
-            // 0:14.5 title card; behind it the dungeon is set up
-            yield return Until(14.4f);
-            Card("КАМЕНЬ ЛАПЛАСА", "ИИлософский камень — в обмен на жертвы");
-            yield return null;
+            // behind «ЕМУ НУЖЕН МЕНЕДЖЕР»: the dungeon a few days in
+            yield return Until(14.5f);
             Call(ui, "EndIntro");
             Setup();
-            yield return Until(19f);
-            Card(null, null);
-
-            // 0:19 the blueprint
             Call(ui, "ShowBlueprint");
-            Caption("Стань менеджером подземелья Лапласа", 19.3f, 26.6f);
-            yield return Until(27f);
+            Caption("Подземелье Лапласа ждёт своего менеджера", 17.6f, 23.5f);
 
-            // 0:27 building a room card by card
+            // behind «РАССТАВЬ ЧУДОВИЩ»: into the guardroom
+            yield return Until(24.5f);
             var guard = g.rooms[2];
             Show(guard);
-            Caption("Расставляй монстров и ловушки", 27.5f, 37.6f);
-            yield return Wait(0.8f);
+            yield return Until(26.6f);
+            Caption("Монстры, ловушки, сокровища — каждая карта на своём месте", 26.8f, 35.6f);
             foreach (var (id, cell) in new[] { ("kitsune", 0), ("gorgon", 1), ("skel_s", 2), ("skel_a", 3), ("karasu", 4) })
             {
                 Place(new Card { kind = CardKind.Monster, monster = DB.Monster(id) }, guard, guard.slots[cell] + new Vector3(0, 0.5f));
-                yield return Wait(1.3f);
+                yield return Wait(1.15f);
             }
             Place(new Card { kind = CardKind.Trap, trap = DB.Traps.Find(t => t.id == "spikes2"), charges = 4 }, guard, new Vector3(-4.5f, -2.6f));
             yield return Wait(0.9f);
             Place(new Card { kind = CardKind.Trap, trap = DB.Traps.Find(t => t.id == "fire") }, guard, new Vector3(-1.6f, -3.8f));
-            yield return Until(38f);
 
-            // 0:38 greedy ones go for the chests and run into the traps
+            // «ЗАМАНИ ЖАДНЫХ»: the crypt and its chests
+            yield return Until(37.4f);
             var crypt = g.rooms[7];
             Show(crypt);
             Send(Goal.Greed, crypt, 2, -7.5f, -5f);
-            Caption("Заманивай авантюристов сокровищами", 38.5f, 49.6f);
-            yield return Until(50f);
+            Caption("Золото манит их прямо в ловушки", 38.8f, 47.6f);
 
-            // 0:50 a real fight
+            // «ПРИНЕСИ ИХ В ЖЕРТВУ»: a real fight
+            yield return Until(49.2f);
             var hall = g.rooms[1];
             Show(hall);
             Send(Goal.Glory, hall, 2, -7f, -3f);
-            Caption("Каждая жертва — сила для Лапласа", 50.5f, 61.6f);
-            yield return Until(62f);
+            Caption("Каждая смерть — сила для Лапласа", 50.8f, 59.6f);
 
-            // 0:62 the control point
+            // «ПОВЕЛЕВАЙ ТЬМОЙ»: the control point
+            yield return Until(61.2f);
             var barracks = g.rooms[4];
             Show(barracks);
             Send(Goal.Glory, barracks, 2, -6f, -2f);
-            yield return Wait(1.2f);
-            Caption("Тьма", 63.2f, 65.2f);
+            yield return Until(63f);
+            Caption("Тьма", 63f, 65.3f);
             g.darkCd = 0; g.Darkness(barracks);
-            yield return Wait(2.3f);
-            Caption("Призыв", 65.5f, 67.6f);
+            ui.Shake(0.3f);
+            yield return Until(65.6f);
+            Caption("Призыв", 65.6f, 67.9f);
             g.summonCd = 0; g.SummonGuard(barracks);
-            yield return Wait(2.4f);
-            Caption("Обвал", 67.9f, 71.6f);
+            yield return Until(68.2f);
+            Caption("Обвал", 68.2f, 70.6f);
             g.caveCd = 0; g.CaveIn(barracks);
-            yield return Until(72f);
+            ui.Shake(0.6f);
 
-            // 1:12 the gate
-            var hallOfGate = g.rooms[10];
-            Show(hallOfGate);
-            Send(Goal.Raid, hallOfGate, 2, 0.5f, 3f);
-            Caption("Защищай врата Лапласа — каждый удар ломает печать", 72.5f, 83.6f);
-            yield return Until(84.2f);
+            // «ОНИ ПРИДУТ К ВРАТАМ»
+            yield return Until(72.3f);
+            var gate = g.rooms[10];
+            Show(gate);
+            Send(Goal.Raid, gate, 2, 0.5f, 3f);
+            Caption("Каждый удар по вратам ломает печать", 73.8f, 82.6f);
 
-            // 1:24 Laplace's wrath on the ones at the gate
+            // «ГНЕВ»
+            yield return Until(84.6f);
             g.wrath = 1;
-            g.BossWrath(hallOfGate);
-            Caption("Обрушь на них гнев Лапласа", 84.4f, 89.4f);
-            yield return Until(90f);
+            g.BossWrath(gate);
+            ui.Shake(1f);
+            Caption("Гнев Лапласа", 84.9f, 89.5f);
 
             // 1:30 the day ends: the manager walks out into the night town
+            yield return Until(90f);
             clampKills = false;
             g.kills = g.Goal;
             Call(g, "LevelComplete");
-            yield return Until(98.6f);
 
-            // 1:38 the casino
+            // 1:36 the casino
+            yield return Until(96f);
             var modalType = typeof(DungeonUI).GetNestedType("Modal", Any);
-            Set(ui, "casinoBet", 100);
+            Set(ui, "casinoBet", 250);
             Set(ui, "open", Enum.Parse(modalType, "Casino"));
             Call(ui, "RebuildModal");
-            Caption("Ночью — город: аукцион и казино", 98.8f, 102.6f);
+            Caption("А ночью — казино «Кость Лапласа»", 96.2f, 99.7f);
             yield return Wait(0.8f);
             Call(ui, "Spin", 1);
-            yield return Until(103f);
 
-            // 1:43 the end
-            Card("КАМЕНЬ ЛАПЛАСА", "Принеси жертвы. Получи камень.");
-            yield return Until(106.5f);
-            small.text = "Скоро";
+            // 1:43 the title
+            yield return Until(103f);
+            titleFrom = T;
+            yield return Until(106.6f);
+            small.text = "СКОРО";
         }
 
         IEnumerator IntroLine(int step, float at)
@@ -308,27 +302,61 @@ namespace Dungeon
             }
         }
 
-        // ---------- captions and title cards ----------
+        // ---------- the look: grade, vignette, letterbox, intertitles, captions, flashes ----------
+
+        static readonly Color Gold = new(0.98f, 0.8f, 0.42f);
 
         void BuildOverlay()
         {
             var go = new GameObject("TrailerOverlay");
-            overlay = go.AddComponent<Canvas>();
+            var overlay = go.AddComponent<Canvas>();
             overlay.renderMode = RenderMode.ScreenSpaceOverlay;
             overlay.sortingOrder = 5000;
             var scaler = go.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920, 1080);
             var font = FindAnyObjectByType<Text>().font;
-            black = Img(go.transform, new Color(0, 0, 0, 0), Vector2.zero, Vector2.one);
-            band = Img(go.transform, new Color(0.04f, 0.01f, 0.02f, 0f), new Vector2(0, 0.17f), new Vector2(1, 0.27f));
-            caption = Txt(go.transform, font, 48, new Color(0.97f, 0.9f, 0.75f), new Vector2(0.05f, 0.17f), new Vector2(0.95f, 0.27f));
-            title = Txt(go.transform, font, 150, new Color(0.85f, 0.18f, 0.12f), new Vector2(0.03f, 0.47f), new Vector2(0.97f, 0.7f));
+            var p = go.transform;
+            grade = Img(p, new Color(0.08f, 0.01f, 0.03f, 0.22f), Vector2.zero, Vector2.one); // a darker, bloodier world
+            vignette = new GameObject("Vignette").AddComponent<RawImage>();
+            vignette.transform.SetParent(p, false);
+            vignette.texture = Vignette();
+            vignette.raycastTarget = false;
+            Stretch(vignette.rectTransform, Vector2.zero, Vector2.one);
+            barTop = Img(p, Color.black, new Vector2(0, 0.885f), Vector2.one);
+            barBottom = Img(p, Color.black, Vector2.zero, new Vector2(1, 0.125f));
+            caption = Txt(p, font, 40, Gold, new Vector2(0.05f, 0.01f), new Vector2(0.95f, 0.115f));
+            black = Img(p, Color.black, Vector2.zero, Vector2.one);
+            card = Txt(p, font, 96, Gold, new Vector2(0.02f, 0.38f), new Vector2(0.98f, 0.62f));
+            card.gameObject.AddComponent<Outline>().effectColor = new Color(0.35f, 0.02f, 0.02f);
+            title = Txt(p, font, 150, new Color(0.85f, 0.15f, 0.1f), new Vector2(0.03f, 0.47f), new Vector2(0.97f, 0.7f));
             title.gameObject.AddComponent<Outline>().effectColor = new Color(0.05f, 0, 0);
             title.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(8, -8);
-            subtitle = Txt(go.transform, font, 46, new Color(0.85f, 0.75f, 0.95f), new Vector2(0.05f, 0.36f), new Vector2(0.95f, 0.46f));
-            small = Txt(go.transform, font, 40, new Color(0.96f, 0.85f, 0.45f), new Vector2(0.3f, 0.18f), new Vector2(0.7f, 0.28f));
-            Card(null, null);
+            subtitle = Txt(p, font, 46, Gold, new Vector2(0.05f, 0.36f), new Vector2(0.95f, 0.46f));
+            small = Txt(p, font, 38, new Color(0.8f, 0.75f, 0.85f), new Vector2(0.3f, 0.2f), new Vector2(0.7f, 0.29f));
+            flash = Img(p, new Color(1, 0.95f, 0.85f, 0), Vector2.zero, Vector2.one);
+        }
+
+        static Texture2D Vignette()
+        {
+            const int n = 128;
+            var t = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            for (var y = 0; y < n; y++)
+            for (var x = 0; x < n; x++)
+            {
+                float dx = (x + 0.5f) / n * 2 - 1, dy = (y + 0.5f) / n * 2 - 1;
+                var d = Mathf.Sqrt(dx * dx * 0.8f + dy * dy * 0.8f);
+                t.SetPixel(x, y, new Color(0, 0, 0, Mathf.SmoothStep(0f, 0.75f, (d - 0.45f) / 0.75f)));
+            }
+            t.Apply();
+            return t;
+        }
+
+        static void Stretch(RectTransform r, Vector2 min, Vector2 max)
+        {
+            r.anchorMin = min;
+            r.anchorMax = max;
+            r.offsetMin = r.offsetMax = Vector2.zero;
         }
 
         static Image Img(Transform p, Color c, Vector2 min, Vector2 max)
@@ -337,9 +365,7 @@ namespace Dungeon
             img.transform.SetParent(p, false);
             img.color = c;
             img.raycastTarget = false;
-            img.rectTransform.anchorMin = min;
-            img.rectTransform.anchorMax = max;
-            img.rectTransform.offsetMin = img.rectTransform.offsetMax = Vector2.zero;
+            Stretch(img.rectTransform, min, max);
             return img;
         }
 
@@ -353,21 +379,9 @@ namespace Dungeon
             t.alignment = TextAnchor.MiddleCenter;
             t.horizontalOverflow = HorizontalWrapMode.Overflow;
             t.raycastTarget = false;
-            t.rectTransform.anchorMin = min;
-            t.rectTransform.anchorMax = max;
-            t.rectTransform.offsetMin = t.rectTransform.offsetMax = Vector2.zero;
+            Stretch(t.rectTransform, min, max);
             t.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.9f);
             return t;
-        }
-
-        float cardFrom = -1;
-
-        void Card(string big, string sub)
-        {
-            title.text = big ?? "";
-            subtitle.text = sub ?? "";
-            small.text = "";
-            cardFrom = big == null ? -1 : T;
         }
 
         void Caption(string s, float from, float until)
@@ -377,20 +391,44 @@ namespace Dungeon
             captionUntil = until;
         }
 
+        static float Fade(float t, float from, float to, float fin, float fout) =>
+            t < from || t > to ? 0f : Mathf.Min(Mathf.Clamp01((t - from) / fin), Mathf.Clamp01((to - t) / fout));
+
         void UpdateOverlay()
         {
             var t = T;
-            var on = cardFrom >= 0;
-            var k = on ? Mathf.Clamp01((t - cardFrom) / 0.5f) : 0f;
-            black.color = new Color(0, 0, 0, on ? 1f : 0f);
-            // the title burns in from dark red and flickers like a torch
-            var flicker = 0.92f + 0.08f * Mathf.PerlinNoise(t * 7f, 0.3f);
-            title.color = new Color(0.85f * flicker, 0.18f, 0.12f, k);
-            subtitle.color = new Color(0.85f, 0.75f, 0.95f, on ? Mathf.Clamp01((t - cardFrom - 0.9f) / 0.8f) : 0f);
-            title.transform.localScale = Vector3.one * Mathf.Lerp(1.12f, 1f, k);
-            var c = t < captionFrom || t > captionUntil ? 0f : Mathf.Min(Mathf.Clamp01((t - captionFrom) / 0.4f), Mathf.Clamp01((captionUntil - t) / 0.4f));
-            caption.color = new Color(0.97f, 0.9f, 0.75f, c);
-            band.color = new Color(0.04f, 0.01f, 0.02f, 0.72f * c);
+            // intertitles: black screen, gold words that slowly push in
+            var cardOn = false;
+            card.text = "";
+            var flashA = 0f;
+            foreach (var (from, to, text, size) in Score.Cards)
+            {
+                if (t >= from && t < to)
+                {
+                    cardOn = true;
+                    card.text = text;
+                    card.fontSize = size;
+                    card.color = new Color(Gold.r, Gold.g, Gold.b, Fade(t, from, to, 0.2f, 0.25f));
+                    card.transform.localScale = Vector3.one * Mathf.Lerp(1.1f, 1f, Mathf.Clamp01((t - from) / (to - from)));
+                }
+                if (t >= to && t - to < 0.35f && to < 103f) flashA = 0.45f * (1f - (t - to) / 0.35f); // a hit of light on every cut back
+            }
+            var titleOn = titleFrom >= 0;
+            black.color = new Color(0, 0, 0, cardOn || titleOn ? 1f : 0f);
+            flash.color = new Color(1, 0.95f, 0.85f, flashA);
+
+            var k = titleOn ? Mathf.Clamp01((t - titleFrom) / 0.6f) : 0f;
+            var flicker = 0.9f + 0.1f * Mathf.PerlinNoise(t * 7f, 0.3f);
+            title.text = titleOn ? "КАМЕНЬ ЛАПЛАСА" : "";
+            title.color = new Color(0.85f * flicker, 0.15f, 0.1f, k);
+            title.transform.localScale = Vector3.one * Mathf.Lerp(1.25f, 1f, Mathf.SmoothStep(0, 1, k));
+            subtitle.text = titleOn ? "Подпиши договор. Принеси жертвы. Получи камень." : "";
+            subtitle.color = new Color(Gold.r, Gold.g, Gold.b, titleOn ? Mathf.Clamp01((t - titleFrom - 1.2f) / 0.8f) : 0f);
+            small.color = new Color(0.8f, 0.75f, 0.85f, Mathf.Clamp01((t - 106.6f) / 0.6f));
+
+            var c = Fade(t, captionFrom, captionUntil, 0.4f, 0.4f);
+            caption.color = new Color(Gold.r, Gold.g, Gold.b, c);
+            caption.enabled = !cardOn && !titleOn;
         }
 
         void OnDestroy()
