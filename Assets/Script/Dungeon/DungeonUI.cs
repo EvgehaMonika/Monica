@@ -520,19 +520,26 @@ namespace Dungeon
             foreach (var l in tunnels) l.SetVerticesDirty();
         }
 
+        const float SideBar = 0.305f;
+
         void BuildRoomView()
         {
             roomView = Box(canvas, "RoomView", new Vector2(0, 0.14f), new Vector2(1, 0.94f));
-            var info = Framed(roomView, "Info", new Color(0.22f, 0.2f, 0.19f, 0.9f), new Vector2(0.005f, 0.5f), new Vector2(0.3f, 0.99f));
+            // A column of its own on the left: the room is drawn to the right of it (see PlaceCamera), nothing covers the fight.
+            var side = Panel(roomView, "Sidebar", new Color(0.3f, 0.26f, 0.25f), Vector2.zero, new Vector2(SideBar, 1f));
+            side.sprite = UiArt.Bricks;
+            side.type = Image.Type.Tiled;
+            side.pixelsPerUnitMultiplier = 0.35f;
+            var info = Framed(roomView, "Info", new Color(0.22f, 0.2f, 0.19f, 0.95f), new Vector2(0.005f, 0.3f), new Vector2(SideBar - 0.005f, 0.995f));
             backButton = (RectTransform)Btn(info.transform, "← К чертежу", new Color(0.22f, 0.3f, 0.42f), ShowBlueprint, new Vector2(0.05f, 0.85f), new Vector2(0.62f, 0.96f), 22).transform;
             roomInfo = Label(info.transform, "", 18, Parchment, TextAnchor.UpperLeft, new Vector2(0.06f, 0.04f), new Vector2(0.95f, 0.83f));
-            expandBtn = Btn(roomView, "", new Color(0.2f, 0.35f, 0.25f), () => g.Expand(viewing), new Vector2(0.005f, 0.43f), new Vector2(0.3f, 0.49f), 18);
+            expandBtn = Btn(roomView, "", new Color(0.2f, 0.35f, 0.25f), () => g.Expand(viewing), new Vector2(0.005f, 0.21f), new Vector2(SideBar - 0.005f, 0.29f), 18);
             expandLabel = expandBtn.GetComponentInChildren<Text>();
-            wrathBtn = Btn(roomView, "", new Color(0.55f, 0.1f, 0.1f), () => g.BossWrath(viewing), new Vector2(0.005f, 0.36f), new Vector2(0.3f, 0.42f), 18);
+            wrathBtn = Btn(roomView, "", new Color(0.55f, 0.1f, 0.1f), () => g.BossWrath(viewing), new Vector2(0.005f, 0.12f), new Vector2(SideBar - 0.005f, 0.2f), 18);
             wrathLabel = wrathBtn.GetComponentInChildren<Text>();
-            darkBtn = Btn(roomView, "", new Color(0.25f, 0.12f, 0.4f), () => g.Darkness(viewing), new Vector2(0.005f, 0.29f), new Vector2(0.1f, 0.35f), 14);
-            summonBtn = Btn(roomView, "", new Color(0.15f, 0.3f, 0.4f), () => g.SummonGuard(viewing), new Vector2(0.105f, 0.29f), new Vector2(0.2f, 0.35f), 14);
-            caveBtn = Btn(roomView, "", new Color(0.4f, 0.3f, 0.15f), () => g.CaveIn(viewing), new Vector2(0.205f, 0.29f), new Vector2(0.3f, 0.35f), 14);
+            darkBtn = Btn(roomView, "", new Color(0.25f, 0.12f, 0.4f), () => g.Darkness(viewing), new Vector2(0.005f, 0.015f), new Vector2(0.1f, 0.11f), 15);
+            summonBtn = Btn(roomView, "", new Color(0.15f, 0.3f, 0.4f), () => g.SummonGuard(viewing), new Vector2(0.105f, 0.015f), new Vector2(0.2f, 0.11f), 15);
+            caveBtn = Btn(roomView, "", new Color(0.4f, 0.3f, 0.15f), () => g.CaveIn(viewing), new Vector2(0.205f, 0.015f), new Vector2(SideBar - 0.005f, 0.11f), 15);
             darkLabel = darkBtn.GetComponentInChildren<Text>();
             summonLabel = summonBtn.GetComponentInChildren<Text>();
             caveLabel = caveBtn.GetComponentInChildren<Text>();
@@ -1176,8 +1183,8 @@ namespace Dungeon
         // The battleground fills the strip between the top bar and the hand; its floor stays on screen.
         void PlaceCamera()
         {
-            cam.rect = new Rect(0, 0.14f, 1, 0.8f);
-            var size = Mathf.Min(5.4f, 9.6f / cam.aspect);
+            cam.rect = new Rect(SideBar, 0.14f, 1f - SideBar, 0.8f);
+            var size = Mathf.Min(5.75f, 9.1f / cam.aspect); // the whole walkable floor fits beside the sidebar
             cam.orthographicSize = size;
             cam.transform.position = viewing.arena.position + new Vector3(0, size - 5.4f, -10) + (Vector3)(UnityEngine.Random.insideUnitCircle * shake);
             shake = Mathf.Max(0, shake - Time.deltaTime * 1.2f);
