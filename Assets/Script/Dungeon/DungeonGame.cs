@@ -83,7 +83,7 @@ namespace Dungeon
         float eventTimer = 80f, fairUntil;
 
         public event Action Changed;
-        DungeonUI ui;
+        public DungeonUI ui { get; private set; }
 
         public Room Viewing => ui ? ui.Viewing : null;
         public int SellMul => Time.time < fairUntil ? 2 : 1;
@@ -280,6 +280,66 @@ namespace Dungeon
         };
 
         // Opens everything due by the current level. announce: tell the player (false when loading a save).
+        // Every night the dungeon shifts: corridors between tiers II-III and III-IV are dug anew and the room
+        // properties move. Links only join neighbours on the blueprint, and every room keeps a way in and out.
+        void ShuffleLabyrinth()
+        {
+            int[] tier2 = { 1, 2, 3 }, tier3 = { 4, 12, 5 }, tier4 = { 6, 7, 13, 8 };
+            Relink(tier2, tier3);
+            Relink(tier3, tier4);
+            var candidates = new List<int>();
+            foreach (var i in new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 13 })
+            {
+                rooms[i].effect = null;          // a room not dug yet gets its property on a later night
+                if (!rooms[i].locked) candidates.Add(i);
+            }
+            foreach (var e in new[] { "damp", "crypt", "torture", "mine" })
+            {
+                if (candidates.Count == 0) break;
+                var k = Random.Range(0, candidates.Count);
+                rooms[candidates[k]].effect = e;
+                candidates.RemoveAt(k);
+            }
+            ui.RebuildTunnels();
+            Event("Ночью подземелье перестроилось: новые ходы, свойства комнат сменились");
+        }
+
+        void Relink(int[] fromAll, int[] toAll)
+        {
+            var from = new List<Room>();
+            var to = new List<Room>();
+            foreach (var i in fromAll) if (!rooms[i].locked) from.Add(rooms[i]);
+            foreach (var i in toAll) if (!rooms[i].locked) to.Add(rooms[i]);
+            from.Sort((a, b) => a.pos.x.CompareTo(b.pos.x));
+            to.Sort((a, b) => a.pos.x.CompareTo(b.pos.x));
+            var links = new Dictionary<Room, List<int>>();
+            foreach (var f in from) links[f] = new List<int>();
+            Room Near(Room r, List<Room> among, bool second)
+            {
+                var sorted = new List<Room>(among);
+                sorted.Sort((a, b) => Mathf.Abs(a.pos.x - r.pos.x).CompareTo(Mathf.Abs(b.pos.x - r.pos.x)));
+                return sorted[second && sorted.Count > 1 ? 1 : 0];
+            }
+            foreach (var f in from)
+            {
+                links[f].Add(Near(f, to, Random.value < 0.3f).index);                       // usually the nearest, sometimes the next one
+                if (Random.value < 0.45f) { var n = Near(f, to, true).index; if (!links[f].Contains(n)) links[f].Add(n); }
+            }
+            foreach (var t in to)                                                            // nobody is cut off
+            {
+                var reached = false;
+                foreach (var l in links.Values) reached |= l.Contains(t.index);
+                if (!reached) links[Near(t, from, false)].Add(t.index);
+            }
+            foreach (var (f, l) in links)
+            {
+                var keep = new List<int>();
+                foreach (var n in f.next) if (Array.IndexOf(toAll, n) < 0) keep.Add(n);    // links to other tiers stay
+                keep.AddRange(l);
+                f.next = keep.ToArray();
+            }
+        }
+
         public void ApplyWorldChanges(bool announce)
         {
             foreach (var w in WorldChanges)
@@ -745,9 +805,10 @@ namespace Dungeon
             foreach (var a in adventurers.ToArray())
                 if (a && !a.Dead && !a.inTransit && a.room == r)
                 {
-                    FloatText.Spawn(a, "ГНЕВ БОССА", new Color(1f, 0.2f, 0.2f), 0.9f);
-                    a.Scare(40);
-                    a.TakeHit((20 + 5 * level) * (1f + 0.5f * wrathPower), true);
+                    FloatText.Spawn(a, "ГНЕВ ЛАПЛАСА", new Color(1f, 0.2f, 0.2f), 0.9f);
+                    a.Scare(25);
+                    // a blow that hurts everyone but kills only the weak: never more than 40% of anyone's health
+                    a.TakeHit(Mathf.Min((10f + 3f * level) * (1f + 0.3f * wrathPower), a.maxHp * 0.4f), true);
                 }
             Sfx.Trap();
             ui.Shake(0.6f);
@@ -1085,9 +1146,9 @@ namespace Dungeon
                 ("Казна Лапласа", "+200 монет", () => money += 200),
                 ("Запас ловушек", "две карты «Огненная руна»", () => { for (var i = 0; i < 2; i++) if (!HandFull) hand.Add(new Card { kind = CardKind.Trap, trap = DB.Traps.Find(x => x.id == "fire") }); }),
                 ("Вторая жизнь", "+1 жизнь", () => lives++),
-                ("Ярость Лапласа", "гнев Лапласа бьёт на 50% сильнее (навсегда)", () => wrathPower++),
+                ("Ярость Лапласа", "гнев Лапласа бьёт на 30% сильнее (навсегда)", () => wrathPower++),
                 ("Аура страха", "все монстры наносят +10% урона (навсегда)", () => monsterAura += 0.1f),
-                ("Лишний заряд", "+2 заряда гнева на следующий уровень", () => wrath += 2),
+                ("Лишний заряд", "+1 заряд гнева на следующий день", () => wrath += 1),
                 ("Редкие ресурсы", "по одному каждого ресурса", () => { resources[Attr.Fire]++; resources[Attr.Stone]++; resources[Attr.Troll]++; }),
                 ("Слава", "+10 популярности: больше гостей и добычи", () => popularity += 10),
             };
@@ -1139,7 +1200,7 @@ namespace Dungeon
         {
             level++;
             kills = 0;
-            wrath = level >= 4 ? 2 : 1;
+            wrath = 1;
             deadline = DeadlineFor(level);
             gateHits = 0;
             gateWardUntil = 0;
@@ -1155,6 +1216,7 @@ namespace Dungeon
             if (level >= 10) Achieve("level10");
             ApplyTimeScale();
             RollOrder();
+            ShuffleLabyrinth();
             ApplyWorldChanges(true);
             Log($"Уровень {level}: нужно {Goal} силы жертв. Заказ Лапласа: {OrderText}");
             SaveSystem.Save(this);

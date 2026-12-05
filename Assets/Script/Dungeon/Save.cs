@@ -49,7 +49,7 @@ namespace Dungeon
         [Serializable] class CardSave { public int kind, attr, mlevel, xp, charges; public string id; public float hpFrac = 1f; }
         [Serializable] class MonsterSave { public int cell, attr, mlevel, xp; public string id; public float hpFrac; }
         [Serializable] class TrapSave { public string id; public float x, y; public int charges; }
-        [Serializable] class RoomSave { public bool locked; public int slots; public string effect; public List<MonsterSave> monsters = new(); public List<string> treasures = new(); public List<TrapSave> traps = new(); }
+        [Serializable] class RoomSave { public bool locked, hasNext; public int slots; public string effect; public List<int> next = new(); public List<MonsterSave> monsters = new(); public List<string> treasures = new(); public List<TrapSave> traps = new(); }
         [Serializable] class LootSave { public string name; public int value; }
         [Serializable] class PrisonerSave { public string name; public int level, worth = 1; public LootSave gear; }
         [Serializable] class IncubatorSave { public string id; public int attr; public float t; }
@@ -92,7 +92,7 @@ namespace Dungeon
             foreach (var s in g.incubator) d.incubator.Add(new IncubatorSave { id = s.def?.id ?? "", attr = (int)s.attr, t = s.t });
             foreach (var r in g.rooms)
             {
-                var rs = new RoomSave { locked = r.locked, slots = r.slots.Length, effect = r.effect };
+                var rs = new RoomSave { locked = r.locked, slots = r.slots.Length, effect = r.effect, hasNext = true, next = new List<int>(r.next) };
                 for (var i = 0; i < r.slots.Length; i++)
                 {
                     var m = r.monsters[i];
@@ -168,6 +168,9 @@ namespace Dungeon
                 r.RefreshViews();
             }
             g.ApplyWorldChanges(false);
+            for (var i = 0; i < g.rooms.Count; i++)   // the corridors as they were dug that night
+                if (d.rooms[i].hasNext) g.rooms[i].next = d.rooms[i].next.ToArray();
+            g.ui.RebuildTunnels();
             g.RollNextParty();
             g.Log($"Игра загружена: уровень {g.level}, жертв {g.kills}/{g.Goal}");
             g.Notify();

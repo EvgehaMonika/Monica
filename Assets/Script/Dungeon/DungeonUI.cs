@@ -678,7 +678,7 @@ namespace Dungeon
             title.fontStyle = FontStyle.Bold;
             title.gameObject.AddComponent<Outline>().effectColor = new Color(0.05f, 0.01f, 0.01f, 1f);
             title.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(5, -5);
-            Label(bg.transform, "Расставляйте монстров и ловушки, приманивайте авантюристов сокровищами\nи приносите их в жертву Лапласу. Не дайте им добраться до вашего кабинета!", 24,
+            Label(bg.transform, "Расставляйте монстров и ловушки, приманивайте авантюристов сокровищами\nи приносите их в жертву Лапласу. Не дайте им сломать врата Лапласа!", 24,
                 Parchment, TextAnchor.MiddleCenter, new Vector2(0.1f, 0.64f), new Vector2(0.9f, 0.74f)).gameObject.AddComponent<Shadow>().effectDistance = new Vector2(2, -2);
 
             var green = new Color(0.12f, 0.45f, 0.2f);
@@ -689,16 +689,7 @@ namespace Dungeon
                 SaveSystem.Load(g);
                 ShowMenu(false);
             }, () => !started && SaveSystem.Exists);
-            MenuButton("Новая игра", !SaveSystem.Exists ? green : new Color(0.3f, 0.36f, 0.2f), () =>
-            {
-                nameInput.text = Meta.LastName;
-                namePanel.SetActive(true);
-                nameInput.ActivateInputField();
-            }, () => !started);
-            MenuButton("", new Color(0.36f, 0.28f, 0.4f), () => { Meta.Mode = (Meta.Mode + 1) % Meta.ModeNames.Length; RefreshMenuLabels(); }, () => !started && Meta.Played);
-            modeLabel = menuButtons[menuButtons.Count - 1].rt.GetComponentInChildren<Text>();
-            MenuButton("", new Color(0.36f, 0.28f, 0.4f), () => { Meta.Difficulty = (Meta.Difficulty + 1) % 3; RefreshMenuLabels(); }, () => !started && Meta.Played);
-            diffLabel = menuButtons[menuButtons.Count - 1].rt.GetComponentInChildren<Text>();
+            MenuButton("Новая игра", !SaveSystem.Exists ? green : new Color(0.3f, 0.36f, 0.2f), OpenNewGame, () => !started);
             MenuButton("Как играть", new Color(0.22f, 0.3f, 0.42f), () => help.SetActive(true), () => true);
             MenuButton("Обучение", new Color(0.4f, 0.22f, 0.45f), ReplayTutorial, () => true);
             MenuButton("Исследования", new Color(0.3f, 0.2f, 0.42f), () => { RebuildResearch(); researchPanel.SetActive(true); }, () => true);
@@ -717,17 +708,24 @@ namespace Dungeon
         }
 
         Text modeLabel, diffLabel;
+        GameObject modeBtn, diffBtn, firstGameNote;
         GameObject namePanel;
         InputField nameInput;
 
         // "New game" first asks for the manager's name; then the scene reloads and the tutorial starts.
         void BuildNameEntry(Transform parent)
         {
-            var p = Framed(parent, "NameEntry", StoneDeep, new Vector2(0.3f, 0.32f), new Vector2(0.7f, 0.68f));
+            var p = Framed(parent, "NameEntry", StoneDeep, new Vector2(0.3f, 0.22f), new Vector2(0.7f, 0.78f));
             namePanel = p.gameObject;
-            Label(p.transform, "Новый менеджер подземелья", 36, Gold, TextAnchor.MiddleCenter, new Vector2(0.05f, 0.76f), new Vector2(0.95f, 0.94f)).fontStyle = FontStyle.Bold;
-            Label(p.transform, "Как вас зовут?", 22, Parchment, TextAnchor.MiddleCenter, new Vector2(0.05f, 0.62f), new Vector2(0.95f, 0.76f));
-            var field = Panel(p.transform, "Name", new Color(0.97f, 0.92f, 0.78f), new Vector2(0.12f, 0.38f), new Vector2(0.88f, 0.58f));
+            Label(p.transform, "Новый менеджер подземелья", 36, Gold, TextAnchor.MiddleCenter, new Vector2(0.05f, 0.85f), new Vector2(0.95f, 0.96f)).fontStyle = FontStyle.Bold;
+            Label(p.transform, "Как вас зовут?", 22, Parchment, TextAnchor.MiddleCenter, new Vector2(0.05f, 0.76f), new Vector2(0.95f, 0.85f));
+            var purple = new Color(0.36f, 0.28f, 0.4f);
+            modeBtn = Btn(p.transform, "", purple, () => { Meta.Mode = (Meta.Mode + 1) % Meta.ModeNames.Length; RefreshMenuLabels(); }, new Vector2(0.12f, 0.43f), new Vector2(0.88f, 0.55f), 24).gameObject;
+            modeLabel = modeBtn.GetComponentInChildren<Text>();
+            diffBtn = Btn(p.transform, "", purple, () => { Meta.Difficulty = (Meta.Difficulty + 1) % 3; RefreshMenuLabels(); }, new Vector2(0.12f, 0.29f), new Vector2(0.88f, 0.41f), 24).gameObject;
+            diffLabel = diffBtn.GetComponentInChildren<Text>();
+            firstGameNote = Label(p.transform, "Первая игра — классика на обычной сложности.\nРежим и сложность откроются после неё.", 20, new Color(0.75f, 0.7f, 0.65f), TextAnchor.MiddleCenter, new Vector2(0.08f, 0.29f), new Vector2(0.92f, 0.55f)).gameObject;
+            var field = Panel(p.transform, "Name", new Color(0.97f, 0.92f, 0.78f), new Vector2(0.12f, 0.59f), new Vector2(0.88f, 0.74f));
             field.sprite = UiArt.Button;
             field.type = Image.Type.Sliced;
             var text = Label(field.transform, "", 30, Ink, TextAnchor.MiddleCenter, new Vector2(0.05f, 0.05f), new Vector2(0.95f, 0.95f));
@@ -740,8 +738,8 @@ namespace Dungeon
             nameInput.caretColor = Ink;
             nameInput.customCaretColor = true;
             nameInput.onSubmit.AddListener(_ => BeginNewGame());
-            Btn(p.transform, "Назад", new Color(0.35f, 0.3f, 0.28f), () => namePanel.SetActive(false), new Vector2(0.12f, 0.08f), new Vector2(0.46f, 0.28f), 24);
-            Btn(p.transform, "Начать", new Color(0.12f, 0.45f, 0.2f), BeginNewGame, new Vector2(0.54f, 0.08f), new Vector2(0.88f, 0.28f), 24);
+            Btn(p.transform, "Назад", new Color(0.35f, 0.3f, 0.28f), () => namePanel.SetActive(false), new Vector2(0.12f, 0.06f), new Vector2(0.46f, 0.2f), 24);
+            Btn(p.transform, "Начать", new Color(0.12f, 0.45f, 0.2f), BeginNewGame, new Vector2(0.54f, 0.06f), new Vector2(0.88f, 0.2f), 24);
             namePanel.SetActive(false);
         }
 
@@ -823,7 +821,17 @@ namespace Dungeon
         {
             if (started) { ShowMenu(false); ShowBlueprint(); StartTutorial(true); return; }
             GameSettings.TutorialDone = false;
+            OpenNewGame();
+        }
+
+        // Name, mode and difficulty are chosen together; the first game is always the plain one.
+        void OpenNewGame()
+        {
             nameInput.text = Meta.LastName;
+            modeBtn.SetActive(Meta.Played);
+            diffBtn.SetActive(Meta.Played);
+            firstGameNote.SetActive(!Meta.Played);
+            RefreshMenuLabels();
             namePanel.SetActive(true);
             nameInput.ActivateInputField();
         }
@@ -1903,6 +1911,23 @@ namespace Dungeon
             if (g.HandFull) TextRow("<color=#ff8080>Рука полна (12 карт) — сначала расставьте карты.</color>");
         }
 
+        // The text shrinks instead of spilling over its neighbours.
+        static Text Fit(Text t)
+        {
+            t.resizeTextForBestFit = true;
+            t.resizeTextMinSize = 10;
+            t.resizeTextMaxSize = t.fontSize;
+            t.horizontalOverflow = HorizontalWrapMode.Wrap;
+            t.verticalOverflow = VerticalWrapMode.Truncate;
+            return t;
+        }
+
+        static void Fit(Button b, bool interactable)
+        {
+            Fit(b.GetComponentInChildren<Text>());
+            b.interactable = interactable;
+        }
+
         void BuildIncubator()
         {
             modalTitle.text = $"Инкубатор   ·   <color=#ffd84a>{g.money} мон.</color>";
@@ -1939,19 +1964,19 @@ namespace Dungeon
 
             var recipes = DB.Monsters.FindAll(m => !m.hireOnly);
             Header($"Рецепты — открыто {recipes.FindAll(m => g.unlocked.Contains(m.id)).Count} из {recipes.Count}. Чем сильнее монстр, тем дороже и дольше растёт");
-            CardGrid(DB.Monsters.FindAll(m => !m.hireOnly), 4, 250, (cell, d) =>
+            CardGrid(DB.Monsters.FindAll(m => !m.hireOnly), 4, 330, (cell, d) =>
             {
                 var known = g.unlocked.Contains(d.id);
                 var c = Card(cell, known ? new Color(0.7f, 0.25f, 0.25f) : Gray);
                 var frames = SpriteLib.Clip(d.folder, "Idle", "Idle_2", "Walk");
-                var img = Portrait(c, frames?[0], known ? Color.white : new Color(0.15f, 0.15f, 0.18f), new Vector2(0.2f, 0.43f), new Vector2(0.8f, 0.83f));
+                var img = Portrait(c, frames?[0], known ? Color.white : new Color(0.15f, 0.15f, 0.18f), new Vector2(0.2f, 0.54f), new Vector2(0.8f, 0.95f));
                 if (known) portraits.Add((img, frames));
-                Label(c, d.name, 19, known ? Color.white : Color.gray, TextAnchor.MiddleCenter, new Vector2(0.03f, 0.33f), new Vector2(0.97f, 0.43f)).fontStyle = FontStyle.Bold;
-                Label(c, $"HP {d.hp} · брн {d.armor} · урон {d.damage}{(d.ranged ? " · дальн." : "")}\nрастёт {d.grow} с" + (d.ability != null ? $"\n<color=#ffe14a>{DB.AbilityText(d.ability)}</color>" : ""), 14, muted,
-                    TextAnchor.MiddleCenter, new Vector2(0.03f, 0.19f), new Vector2(0.97f, 0.33f));
+                Fit(Label(c, d.name, 19, known ? Color.white : Color.gray, TextAnchor.MiddleCenter, new Vector2(0.03f, 0.44f), new Vector2(0.97f, 0.53f))).fontStyle = FontStyle.Bold;
+                Fit(Label(c, $"HP {d.hp} · броня {d.armor} · урон {d.damage}\n{(d.ranged ? "дальний бой · " : "")}растёт {d.grow} с" + (d.ability != null ? $"\n<color=#ffe14a>{DB.AbilityText(d.ability)}</color>" : ""), 15, muted,
+                    TextAnchor.MiddleCenter, new Vector2(0.04f, 0.17f), new Vector2(0.96f, 0.43f)));
                 var ok = known && g.money >= d.cost && g.FreeIncubator;
-                Btn(c, known ? $"Вырастить · {d.cost}" : "рецепт — на аукционе", ok ? new Color(0.15f, 0.45f, 0.22f) : Gray,
-                    () => g.Incubate(d), new Vector2(0.08f, 0.04f), new Vector2(0.92f, 0.17f), 16).interactable = ok;
+                Fit(Btn(c, known ? $"Вырастить · {d.cost}" : "рецепт на аукционе", ok ? new Color(0.15f, 0.45f, 0.22f) : Gray,
+                    () => g.Incubate(d), new Vector2(0.08f, 0.03f), new Vector2(0.92f, 0.15f), 16), ok);
             });
             if (!g.FreeIncubator) TextRow("<color=#ff8080>Все камеры заняты — дождитесь, пока монстр вырастет.</color>");
         }
